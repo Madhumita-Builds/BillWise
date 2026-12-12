@@ -18,7 +18,9 @@ Turn recurring subscriptions, invoicing, and payment tracking into an organised 
 
 BillWise gives **Administrators**, **Staff**, and **Customers** dedicated role-isolated portals backed by FastAPI, PostgreSQL, Decimal-exact GST & proration math, ReportLab PDF invoices, and automated Celery Beat billing jobs.
 
-[Quick Start with Docker](#getting-started-docker-recommended) · [API Overview](docs/api/api-overview.md) · [Architecture](docs/architecture/system-architecture.md)
+<h3><a href="https://bill-wise-taupe-alpha.vercel.app/">Try BillWise Live</a> — explore Customer, Staff &amp; Admin portals</h3>
+
+[Live Demo](https://bill-wise-taupe-alpha.vercel.app/) · [API Docs](https://billwise-api-h8p6.onrender.com/docs) · [Architecture](docs/architecture/system-architecture.md)
 
 <!-- Add your captured screenshot at docs/screenshots/landing-page.png and uncomment below:
 <img src="docs/screenshots/landing-page.png" alt="BillWise Landing Page" width="900" />

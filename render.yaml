@@ -36,4 +36,4 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://billwise.vercel.app,http://localhost:5173
+        value: https://bill-wise-taupe-alpha.vercel.app,http://localhost:5173
