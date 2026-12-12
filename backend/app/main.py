@@ -5,6 +5,7 @@ import uuid
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.core.config import settings
 from app.api.admin import router as admin_router
 from app.api.admin import staff_router
 from app.api.auth import router as auth_router
@@ -26,14 +27,13 @@ app = FastAPI(
     description="Subscription & Billing Management Platform",
 )
 
+cors_origins_list = [
+    origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
+    allow_origins=cors_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

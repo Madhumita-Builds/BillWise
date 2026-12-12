@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     smtp_from_email: str = "noreply@billwise.com"
     smtp_use_tls: bool = True
 
+    # CORS (comma-separated origins for production frontend URLs)
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
+
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
 

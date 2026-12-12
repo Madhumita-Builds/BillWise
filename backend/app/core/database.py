@@ -4,8 +4,16 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
+def _normalize_async_dsn(url: str) -> str:
+    if url.startswith("postgres://"):
+        return url.replace("postgres://", "postgresql+asyncpg://", 1)
+    if url.startswith("postgresql://"):
+        return url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    return url
+
+
 # NullPool ensures asyncpg connections are never tied to closed event loops across requests/tests
-engine = create_async_engine(settings.database_url, echo=False, poolclass=NullPool)
+engine = create_async_engine(_normalize_async_dsn(settings.database_url), echo=False, poolclass=NullPool)
 
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
