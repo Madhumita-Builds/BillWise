@@ -1,8 +1,30 @@
+<div align="center">
+
+<img src="frontend/public/favicon.svg" alt="BillWise Logo" width="56" height="56" />
+
 # BillWise
 
-**Subscription & Billing Management Platform**
+### Subscription & Billing Management Platform
 
-BillWise is a full-stack subscription billing, recurring invoicing, and revenue operations platform built with **FastAPI**, **PostgreSQL**, **SQLAlchemy**, **Alembic**, **Celery**, **Redis**, and **React 19**. It supports three role-isolated portals (**Administrator**, **Staff**, and **Customer**), Decimal-exact tax and proration math, downloadable ReportLab PDF tax invoices, an append-only financial ledger, and automated background billing jobs.
+Turn recurring subscriptions, invoicing, and payment tracking into an organised financial workflow.
+
+![React 19](https://img.shields.io/badge/React_19-123B2A?style=for-the-badge&logo=react&logoColor=9BE7B5)
+![FastAPI](https://img.shields.io/badge/FastAPI-0D281C?style=for-the-badge&logo=fastapi&logoColor=35B875)
+![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL_16-153D2B?style=for-the-badge&logo=postgresql&logoColor=9BE7B5)
+![Celery & Redis](https://img.shields.io/badge/Celery_%2B_Redis-071A13?style=for-the-badge&logo=redis&logoColor=35B875)
+![Docker](https://img.shields.io/badge/Docker_Compose-123B2A?style=for-the-badge&logo=docker&logoColor=9BE7B5)
+
+**Every subscription, tax invoice, and ledger entry — accounted for in paise.**
+
+BillWise gives **Administrators**, **Staff**, and **Customers** dedicated role-isolated portals backed by FastAPI, PostgreSQL, Decimal-exact GST & proration math, ReportLab PDF invoices, and automated Celery Beat billing jobs.
+
+[Quick Start with Docker](#getting-started-docker-recommended) · [API Overview](docs/api/api-overview.md) · [Architecture](docs/architecture/system-architecture.md)
+
+<!-- Add your captured screenshot at docs/screenshots/landing-page.png and uncomment below:
+<img src="docs/screenshots/landing-page.png" alt="BillWise Landing Page" width="900" />
+-->
+
+</div>
 
 ---
 
