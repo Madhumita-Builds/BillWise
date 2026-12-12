@@ -22,10 +22,6 @@ BillWise gives **Administrators**, **Staff**, and **Customers** dedicated role-i
 
 [Live Demo](https://bill-wise-taupe-alpha.vercel.app/) · [API Docs](https://billwise-api-h8p6.onrender.com/docs) · [Architecture](docs/architecture/system-architecture.md)
 
-<br />
-
-<img src="docs/screenshots/landing-page.jpg" alt="BillWise Landing Page" width="900" />
-
 </div>
 
 ---
