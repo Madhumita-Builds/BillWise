@@ -18,7 +18,7 @@ async def test_subscription_automatic_renewal():
     """
     async with SessionLocal() as session:
         users = UserRepository(session)
-        user = await users.get_by_email("customer@billwise.test")
+        user = await users.get_by_email("customer@billwise.com")
         assert user is not None
         customer = await users.get_customer_by_user_id(user.id)
 

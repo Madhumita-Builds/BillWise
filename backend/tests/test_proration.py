@@ -47,7 +47,7 @@ async def test_subscription_change_plan_end_to_end():
     async with SessionLocal() as session:
         # Get customer user from seeds
         users = UserRepository(session)
-        user = await users.get_by_email("customer@billwise.test")
+        user = await users.get_by_email("customer@billwise.com")
         assert user is not None, "Run seed first"
         customer = await users.get_customer_by_user_id(user.id)
 
@@ -96,7 +96,12 @@ async def test_subscription_change_plan_http_api():
     """
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # 1. Login with our customer from Day 2
+        # 1. Ensure customer exists and login
+        await client.post("/api/auth/register", json={
+            "email": "developer@billwise.com",
+            "password": "strongpassword123",
+            "name": "Dev Customer",
+        })
         login_res = await client.post("/api/auth/login", json={
             "email": "developer@billwise.com",
             "password": "strongpassword123"
