@@ -12,6 +12,7 @@ from app.models.system import AuditLog
 from app.repositories.invoice_repository import InvoiceRepository
 from app.repositories.payment_repository import PaymentRepository
 from app.repositories.subscription_repository import SubscriptionRepository
+from app.services.notification_service import NotificationService
 from app.services.subscription_state_machine import assert_transition, can_transition
 
 MAX_DUNNING_ATTEMPTS = 3
@@ -134,6 +135,12 @@ class DunningService:
                 },
             )
             self.session.add(audit_entry)
+            await NotificationService(self.session).notify_customer(
+                customer_id=invoice.customer_id,
+                subject=f"Payment Retry Succeeded - {invoice.number}",
+                event_type="dunning.retry",
+                details={"invoice_number": invoice.number, "attempt": next_attempt_number, "outcome": "recovered"},
+            )
             await self.session.commit()
 
             return {
@@ -185,6 +192,12 @@ class DunningService:
                 },
             )
             self.session.add(audit_entry)
+            await NotificationService(self.session).notify_customer(
+                customer_id=invoice.customer_id,
+                subject=f"Payment Retry Succeeded - {invoice.number}",
+                event_type="dunning.retry",
+                details={"invoice_number": invoice.number, "attempt": next_attempt_number, "outcome": "recovered"},
+            )
             await self.session.commit()
 
             return {

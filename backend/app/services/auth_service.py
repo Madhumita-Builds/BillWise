@@ -12,6 +12,7 @@ from app.models import Customer, User
 from app.models.enums import UserRole
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import TokenResponse, UserRegisterRequest
+from app.services.notification_service import NotificationService
 
 
 class AuthError(Exception):
@@ -57,6 +58,13 @@ class AuthService:
             name=data.name,
         )
         await self.users.add_customer(customer)
+
+        await NotificationService(self.session).log_and_dispatch(
+            recipient_email=user.email,
+            subject="Welcome to BillWise!",
+            event_type="user.registered",
+            details={"name": data.name},
+        )
 
         await self.session.commit()
         return user

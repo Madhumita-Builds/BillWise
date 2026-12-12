@@ -1,19 +1,24 @@
 """Subscription lifecycle rules. Pure Python: no database, no FastAPI.
 
-    trialing --> active --> past_due --> suspended
-        |           |          |  ^          |
-        |           |          |  +--(paid)--+--> active (reactivated)
-        +-----------+----------+-----------------> cancelled (terminal)
+    trialing --> active <--> paused
+        |           |          |
+        |           v          |
+        |        past_due ---> suspended
+        |           |  ^          |
+        |           |  +--(paid)--+--> active (reactivated)
+        +-----------+----------+-----> cancelled / expired (terminal)
 """
 
 from app.models.enums import SubscriptionStatus as S
 
 ALLOWED_TRANSITIONS: dict[S, frozenset[S]] = {
-    S.TRIALING: frozenset({S.ACTIVE, S.CANCELLED}),
-    S.ACTIVE: frozenset({S.PAST_DUE, S.CANCELLED}),
-    S.PAST_DUE: frozenset({S.ACTIVE, S.SUSPENDED, S.CANCELLED}),  # ACTIVE = payment recovered
-    S.SUSPENDED: frozenset({S.ACTIVE, S.CANCELLED}),  # ACTIVE = reactivated after payment
+    S.TRIALING: frozenset({S.ACTIVE, S.CANCELLED, S.EXPIRED}),
+    S.ACTIVE: frozenset({S.PAUSED, S.PAST_DUE, S.CANCELLED, S.EXPIRED}),
+    S.PAUSED: frozenset({S.ACTIVE, S.CANCELLED, S.EXPIRED}),
+    S.PAST_DUE: frozenset({S.ACTIVE, S.SUSPENDED, S.CANCELLED, S.EXPIRED}),
+    S.SUSPENDED: frozenset({S.ACTIVE, S.CANCELLED, S.EXPIRED}),
     S.CANCELLED: frozenset(),  # terminal: nothing leaves cancelled
+    S.EXPIRED: frozenset(),  # terminal: nothing leaves expired
 }
 
 

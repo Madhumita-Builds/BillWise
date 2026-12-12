@@ -42,26 +42,33 @@ async def get_current_user(
         )
 
     user = await UserRepository(session).get_by_id(UUID(sub))
-    if not user:
+    if not user or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found",
+            detail="User not found or inactive",
         )
     return user
 
 
-def require_role(required_role: UserRole):
-    """Enforces specific user role on protected endpoints."""
+def require_roles(*allowed_roles: UserRole):
+    """Enforces that the current user holds one of the allowed roles."""
     async def role_checker(current_user: User = Depends(get_current_user)) -> User:
-        if current_user.role != required_role:
+        if current_user.role not in allowed_roles:
+            allowed_str = ", ".join(r.value for r in allowed_roles)
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Operation requires {required_role.value} privilege",
+                detail=f"Operation requires one of roles: {allowed_str}",
             )
         return current_user
     return role_checker
 
 
+def require_role(required_role: UserRole):
+    """Enforces specific user role on protected endpoints."""
+    return require_roles(required_role)
+
+
 # Convenient role dependencies for routes
-require_admin = require_role(UserRole.ADMIN)
-require_customer = require_role(UserRole.CUSTOMER)
+require_admin = require_roles(UserRole.ADMIN)
+require_staff_or_admin = require_roles(UserRole.ADMIN, UserRole.STAFF)
+require_customer = require_roles(UserRole.CUSTOMER)

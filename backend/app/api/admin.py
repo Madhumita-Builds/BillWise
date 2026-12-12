@@ -1,58 +1,146 @@
-from fastapi import APIRouter, Depends
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import require_admin
+from app.api.deps import require_admin, require_staff_or_admin
 from app.core.database import get_db
+from app.core.security import hash_password
 from app.jobs.dunning import process_dunning_retries
-from app.jobs.renewals import process_due_renewals
-from app.models import Customer, Invoice, Plan, Subscription, User
-from app.models.enums import InvoiceStatus, SubscriptionStatus
-from app.models.system import AuditLog
+from app.jobs.renewals import mark_overdue_invoices, process_due_renewals
+from app.models import Customer, Invoice, Payment, Plan, Subscription, User
+from app.models.enums import (
+    BillingInterval,
+    InvoiceStatus,
+    PaymentStatus,
+    SubscriptionStatus,
+    UserRole,
+)
+from app.models.system import AuditLog, BillingEvent, Notification
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
+staff_router = APIRouter(
+    prefix="/api/staff", tags=["staff"], dependencies=[Depends(require_staff_or_admin)]
+)
 
 
-@router.get("/metrics")
-async def get_admin_metrics(session: AsyncSession = Depends(get_db)):
-    """Aggregates high-level financial & subscription health metrics."""
-    # 1. Total Subscriptions & Status Breakdown
-    sub_count_res = await session.execute(select(func.count(Subscription.id)))
-    total_subs = sub_count_res.scalar() or 0
+class CreateStaffRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=6)
+    role: UserRole = UserRole.STAFF
 
-    active_subs_res = await session.execute(
-        select(func.count(Subscription.id)).where(Subscription.status == SubscriptionStatus.ACTIVE)
-    )
-    active_subs = active_subs_res.scalar() or 0
 
-    past_due_res = await session.execute(
-        select(func.count(Subscription.id)).where(Subscription.status == SubscriptionStatus.PAST_DUE)
-    )
-    past_due_subs = past_due_res.scalar() or 0
+class UpdateStaffRequest(BaseModel):
+    is_active: bool | None = None
+    role: UserRole | None = None
 
-    suspended_res = await session.execute(
-        select(func.count(Subscription.id)).where(Subscription.status == SubscriptionStatus.SUSPENDED)
-    )
-    suspended_subs = suspended_res.scalar() or 0
 
-    # 2. Total Invoices & Revenue Collected
-    inv_count_res = await session.execute(select(func.count(Invoice.id)))
-    total_invoices = inv_count_res.scalar() or 0
+async def _compute_metrics(session: AsyncSession) -> dict:
+    total_subs = (await session.execute(select(func.count(Subscription.id)))).scalar() or 0
+    active_subs = (
+        await session.execute(
+            select(func.count(Subscription.id)).where(
+                Subscription.status == SubscriptionStatus.ACTIVE
+            )
+        )
+    ).scalar() or 0
+    past_due_subs = (
+        await session.execute(
+            select(func.count(Subscription.id)).where(
+                Subscription.status == SubscriptionStatus.PAST_DUE
+            )
+        )
+    ).scalar() or 0
+    suspended_subs = (
+        await session.execute(
+            select(func.count(Subscription.id)).where(
+                Subscription.status == SubscriptionStatus.SUSPENDED
+            )
+        )
+    ).scalar() or 0
+    cancelled_subs = (
+        await session.execute(
+            select(func.count(Subscription.id)).where(
+                Subscription.status == SubscriptionStatus.CANCELLED
+            )
+        )
+    ).scalar() or 0
+    paused_subs = (
+        await session.execute(
+            select(func.count(Subscription.id)).where(
+                Subscription.status == SubscriptionStatus.PAUSED
+            )
+        )
+    ).scalar() or 0
 
-    rev_res = await session.execute(
-        select(func.sum(Invoice.total_minor)).where(Invoice.status == InvoiceStatus.PAID)
-    )
-    total_revenue_minor = rev_res.scalar() or 0
+    total_invoices = (await session.execute(select(func.count(Invoice.id)))).scalar() or 0
+    overdue_invoices = (
+        await session.execute(
+            select(func.count(Invoice.id)).where(Invoice.status == InvoiceStatus.OVERDUE)
+        )
+    ).scalar() or 0
+
+    collected_rev = (
+        await session.execute(
+            select(func.coalesce(func.sum(Payment.amount_minor), 0)).where(
+                Payment.status == PaymentStatus.SUCCEEDED
+            )
+        )
+    ).scalar() or 0
+    invoiced_rev = (
+        await session.execute(
+            select(func.coalesce(func.sum(Invoice.total_minor), 0)).where(
+                Invoice.status != InvoiceStatus.VOID
+            )
+        )
+    ).scalar() or 0
+    outstanding_rev = (
+        await session.execute(
+            select(func.coalesce(func.sum(Invoice.total_minor - Invoice.paid_minor), 0)).where(
+                Invoice.status.in_(
+                    [InvoiceStatus.OPEN, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE]
+                )
+            )
+        )
+    ).scalar() or 0
+    failed_payments = (
+        await session.execute(
+            select(func.count(Payment.id)).where(Payment.status == PaymentStatus.FAILED)
+        )
+    ).scalar() or 0
+    total_customers = (await session.execute(select(func.count(Customer.id)))).scalar() or 0
 
     return {
         "total_subscriptions": total_subs,
         "active_subscriptions": active_subs,
         "past_due_subscriptions": past_due_subs,
         "suspended_subscriptions": suspended_subs,
+        "cancelled_subscriptions": cancelled_subs,
+        "paused_subscriptions": paused_subs,
         "total_invoices": total_invoices,
-        "total_revenue_minor": total_revenue_minor,
+        "overdue_invoices": overdue_invoices,
+        "failed_payments": failed_payments,
+        "total_customers": total_customers,
+        "total_revenue_minor": collected_rev,
+        "invoiced_revenue_minor": invoiced_rev,
+        "outstanding_minor": max(0, outstanding_rev),
     }
+
+
+@staff_router.get("/overview")
+async def get_staff_overview(session: AsyncSession = Depends(get_db)):
+    """Operational metrics for Staff and Admin dashboards."""
+    return await _compute_metrics(session)
+
+
+@router.get("/metrics")
+async def get_admin_metrics(session: AsyncSession = Depends(get_db)):
+    """Aggregates high-level financial & subscription health metrics."""
+    return await _compute_metrics(session)
 
 
 @router.get("/subscriptions")
@@ -60,7 +148,7 @@ async def list_all_subscriptions(session: AsyncSession = Depends(get_db)):
     """Lists recent subscriptions across all tenants."""
     stmt = (
         select(Subscription)
-        .options(selectinload(Subscription.plan))
+        .options(selectinload(Subscription.plan), selectinload(Subscription.customer))
         .order_by(Subscription.created_at.desc())
         .limit(50)
     )
@@ -70,6 +158,7 @@ async def list_all_subscriptions(session: AsyncSession = Depends(get_db)):
         {
             "id": str(s.id),
             "customer_id": str(s.customer_id),
+            "customer_name": s.customer.name if s.customer else "Unknown",
             "plan_name": s.plan.name if s.plan else "Unknown",
             "plan_price_minor": s.plan.price_minor if s.plan else 0,
             "status": s.status.value,
@@ -84,12 +173,13 @@ async def list_all_subscriptions(session: AsyncSession = Depends(get_db)):
 @router.get("/audit-logs")
 async def list_audit_logs(session: AsyncSession = Depends(get_db)):
     """Lists recent audit events (dunning transitions, plan changes, etc.)."""
-    stmt = select(AuditLog).order_by(AuditLog.created_at.desc()).limit(30)
+    stmt = select(AuditLog).order_by(AuditLog.created_at.desc()).limit(50)
     result = await session.execute(stmt)
     logs = result.scalars().all()
     return [
         {
             "id": str(log.id),
+            "actor_user_id": str(log.actor_user_id) if log.actor_user_id else None,
             "action": log.action,
             "entity_type": log.entity_type,
             "entity_id": log.entity_id,
@@ -98,6 +188,133 @@ async def list_audit_logs(session: AsyncSession = Depends(get_db)):
         }
         for log in logs
     ]
+
+
+@router.get("/billing-events")
+async def list_billing_events(session: AsyncSession = Depends(get_db)):
+    stmt = select(BillingEvent).order_by(BillingEvent.created_at.desc()).limit(50)
+    events = (await session.execute(stmt)).scalars().all()
+    return [
+        {
+            "id": str(e.id),
+            "event_type": e.event_type,
+            "subscription_id": str(e.subscription_id) if e.subscription_id else None,
+            "invoice_id": str(e.invoice_id) if e.invoice_id else None,
+            "status": e.status,
+            "payload": e.payload,
+            "error_message": e.error_message,
+            "created_at": e.created_at,
+        }
+        for e in events
+    ]
+
+
+@router.get("/notifications")
+async def list_notifications(session: AsyncSession = Depends(get_db)):
+    stmt = select(Notification).order_by(Notification.created_at.desc()).limit(50)
+    items = (await session.execute(stmt)).scalars().all()
+    return [
+        {
+            "id": str(n.id),
+            "recipient_email": n.recipient_email,
+            "subject": n.subject,
+            "event_type": n.event_type,
+            "status": n.status.value,
+            "details": n.details,
+            "created_at": n.created_at,
+        }
+        for n in items
+    ]
+
+
+@router.get("/staff")
+async def list_staff_and_admins(session: AsyncSession = Depends(get_db)):
+    stmt = (
+        select(User)
+        .where(User.role.in_([UserRole.ADMIN, UserRole.STAFF]))
+        .order_by(User.created_at.desc())
+    )
+    users = (await session.execute(stmt)).scalars().all()
+    return [
+        {
+            "id": str(u.id),
+            "email": u.email,
+            "role": u.role.value,
+            "is_active": u.is_active,
+            "created_at": u.created_at,
+        }
+        for u in users
+    ]
+
+
+@router.post("/staff", status_code=status.HTTP_201_CREATED)
+async def create_staff_user(
+    data: CreateStaffRequest,
+    session: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    if data.role == UserRole.CUSTOMER:
+        raise HTTPException(status_code=400, detail="Use /api/customers to create customer accounts")
+    existing = (
+        await session.execute(select(User).where(User.email == data.email.lower()))
+    ).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    user = User(
+        email=data.email.lower(),
+        hashed_password=hash_password(data.password),
+        role=data.role,
+        is_active=True,
+    )
+    session.add(user)
+    await session.flush()
+    session.add(
+        AuditLog(
+            actor_user_id=admin.id,
+            action="staff.created",
+            entity_type="user",
+            entity_id=str(user.id),
+            details={"email": user.email, "role": user.role.value},
+        )
+    )
+    await session.commit()
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "role": user.role.value,
+        "is_active": user.is_active,
+    }
+
+
+@router.patch("/staff/{user_id}")
+async def update_staff_user(
+    user_id: UUID,
+    data: UpdateStaffRequest,
+    session: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    user = await session.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    updates = data.model_dump(exclude_unset=True)
+    for k, v in updates.items():
+        setattr(user, k, v)
+    session.add(
+        AuditLog(
+            actor_user_id=admin.id,
+            action="staff.updated",
+            entity_type="user",
+            entity_id=str(user.id),
+            details={k: (v.value if hasattr(v, "value") else v) for k, v in updates.items()},
+        )
+    )
+    await session.commit()
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "role": user.role.value,
+        "is_active": user.is_active,
+    }
 
 
 @router.post("/trigger-renewals")
@@ -114,45 +331,49 @@ async def trigger_dunning_job():
     return {"message": "Dunning retry scan completed", "retried_count": retried}
 
 
+@router.post("/trigger-overdue")
+async def trigger_overdue_job():
+    """Manually marks past-due invoices as OVERDUE."""
+    count = await mark_overdue_invoices()
+    return {"message": "Overdue check completed", "overdue_count": count}
+
+
 @router.get("/analytics")
 async def get_admin_analytics(session: AsyncSession = Depends(get_db)):
     """Comprehensive financial analytics, plan breakdowns, and billing schedule for Chart.js & Calendar."""
-    # 1. Active MRR Calculation (sum of active subscription plan price)
-    mrr_stmt = (
-        select(func.sum(Plan.price_minor))
-        .select_from(Subscription)
+    active_subs_stmt = (
+        select(Subscription, Plan)
         .join(Plan, Subscription.plan_id == Plan.id)
         .where(Subscription.status == SubscriptionStatus.ACTIVE)
     )
-    mrr_res = await session.execute(mrr_stmt)
-    mrr_minor = mrr_res.scalar() or 0
+    active_pairs = (await session.execute(active_subs_stmt)).all()
+    mrr_minor = 0
+    for _sub, plan in active_pairs:
+        if plan.billing_interval == BillingInterval.YEARLY:
+            mrr_minor += plan.price_minor // 12
+        else:
+            mrr_minor += plan.price_minor
     arr_minor = mrr_minor * 12
 
-    # 2. Plan Distribution (count of subscriptions per plan)
     plan_dist_stmt = (
         select(Plan.name, func.count(Subscription.id))
         .select_from(Plan)
         .outerjoin(Subscription, Plan.id == Subscription.plan_id)
         .group_by(Plan.name)
     )
-    plan_dist_res = await session.execute(plan_dist_stmt)
     plan_distribution = [
         {"plan_name": row[0], "count": row[1]}
-        for row in plan_dist_res.all()
+        for row in (await session.execute(plan_dist_stmt)).all()
     ]
 
-    # 3. Subscription Status Distribution
-    status_dist_stmt = (
-        select(Subscription.status, func.count(Subscription.id))
-        .group_by(Subscription.status)
+    status_dist_stmt = select(Subscription.status, func.count(Subscription.id)).group_by(
+        Subscription.status
     )
-    status_dist_res = await session.execute(status_dist_stmt)
     status_distribution = [
         {"status": row[0].value if hasattr(row[0], "value") else str(row[0]), "count": row[1]}
-        for row in status_dist_res.all()
+        for row in (await session.execute(status_dist_stmt)).all()
     ]
 
-    # 4. Interactive Billing Schedule / Calendar (upcoming renewals in next 30 days)
     cal_stmt = (
         select(Subscription)
         .options(
@@ -163,10 +384,8 @@ async def get_admin_analytics(session: AsyncSession = Depends(get_db)):
         .order_by(Subscription.current_period_end.asc())
         .limit(30)
     )
-    cal_res = await session.execute(cal_stmt)
-    calendar_events = []
-    for s in cal_res.scalars().all():
-        calendar_events.append({
+    calendar_events = [
+        {
             "id": str(s.id),
             "customer_name": s.customer.name if s.customer else "Unknown",
             "customer_email": s.customer.user.email if s.customer and s.customer.user else "Unknown",
@@ -174,26 +393,71 @@ async def get_admin_analytics(session: AsyncSession = Depends(get_db)):
             "renewal_date": s.current_period_end,
             "renewal_amount_minor": s.plan.price_minor if s.plan else 0,
             "status": s.status.value,
-        })
-
-    # 5. Simulated 6-Month MRR Growth Trend for Chart.js
-    base_mrr = mrr_minor if mrr_minor > 0 else 149900
-    months = ["May", "Jun", "Jul", "Aug", "Sep", "Oct"]
-    growth_multipliers = [0.45, 0.58, 0.72, 0.85, 0.94, 1.0]
-    revenue_trend = [
-        {
-            "month": m,
-            "mrr_minor": int(base_mrr * mult),
-            "invoiced_minor": int(base_mrr * mult * 1.18),  # including GST
         }
-        for m, mult in zip(months, growth_multipliers)
+        for s in (await session.execute(cal_stmt)).scalars().all()
     ]
+
+    # Real 6-month collected & invoiced revenue trend
+    now = datetime.now(timezone.utc)
+    revenue_trend = []
+    for i in range(5, -1, -1):
+        month_start = (now.replace(day=1, hour=0, minute=0, second=0, microsecond=0) - timedelta(days=28 * i)).replace(day=1)
+        if month_start.month == 12:
+            month_end = month_start.replace(year=month_start.year + 1, month=1)
+        else:
+            month_end = month_start.replace(month=month_start.month + 1)
+
+        collected_m = (
+            await session.execute(
+                select(func.coalesce(func.sum(Payment.amount_minor), 0)).where(
+                    Payment.status == PaymentStatus.SUCCEEDED,
+                    Payment.created_at >= month_start,
+                    Payment.created_at < month_end,
+                )
+            )
+        ).scalar() or 0
+        invoiced_m = (
+            await session.execute(
+                select(func.coalesce(func.sum(Invoice.total_minor), 0)).where(
+                    Invoice.status != InvoiceStatus.VOID,
+                    Invoice.created_at >= month_start,
+                    Invoice.created_at < month_end,
+                )
+            )
+        ).scalar() or 0
+        revenue_trend.append(
+            {
+                "month": month_start.strftime("%b %Y"),
+                "mrr_minor": collected_m,
+                "invoiced_minor": invoiced_m,
+            }
+        )
+
+    top_cust_stmt = (
+        select(Customer.name, func.coalesce(func.sum(Invoice.paid_minor), 0).label("paid_total"))
+        .join(Invoice, Invoice.customer_id == Customer.id)
+        .group_by(Customer.id, Customer.name)
+        .order_by(func.sum(Invoice.paid_minor).desc())
+        .limit(5)
+    )
+    top_customers = [
+        {"customer_name": row[0], "paid_minor": row[1]}
+        for row in (await session.execute(top_cust_stmt)).all()
+    ]
+
+    metrics = await _compute_metrics(session)
+    total_subs = metrics["total_subscriptions"]
+    cancelled_subs = metrics["cancelled_subscriptions"]
+    renewal_rate = round(((total_subs - cancelled_subs) / total_subs) * 100, 1) if total_subs > 0 else 100.0
 
     return {
         "mrr_minor": mrr_minor,
         "arr_minor": arr_minor,
+        "renewal_rate_percent": renewal_rate,
+        "metrics": metrics,
         "plan_distribution": plan_distribution,
         "status_distribution": status_distribution,
         "revenue_trend": revenue_trend,
         "billing_calendar": calendar_events,
+        "top_customers": top_customers,
     }

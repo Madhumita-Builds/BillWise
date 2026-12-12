@@ -1,11 +1,13 @@
 import io
-from datetime import datetime
+from html import escape
+
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from app.core.config import settings
 from app.models.enums import InvoiceStatus, LineItemKind
 from app.models.invoice import Invoice
 
@@ -15,14 +17,22 @@ def format_currency(paise: int, currency: str = "INR") -> str:
     sign = "-" if paise < 0 else ""
     abs_paise = abs(paise)
     rupees = abs_paise / 100.0
-    return f"{sign}Rs. {rupees:,.2f}"
+    prefix = "Rs." if currency.upper() == "INR" else currency.upper()
+    return f"{sign}{prefix} {rupees:,.2f}"
 
 
 class PDFInvoiceGenerator:
-    """Generates professional, printable PDF invoices entirely in-memory using ReportLab."""
+    """Generates printable PDF invoices entirely in-memory using ReportLab."""
 
     @staticmethod
-    def generate(invoice: Invoice, customer_name: str, customer_email: str) -> bytes:
+    def generate(
+        invoice: Invoice,
+        customer_name: str,
+        customer_email: str,
+        customer_company: str | None = None,
+        customer_address: str | None = None,
+        customer_gstin: str | None = None,
+    ) -> bytes:
         buffer = io.BytesIO()
         doc = SimpleDocTemplate(
             buffer,
@@ -36,20 +46,25 @@ class PDFInvoiceGenerator:
         styles = getSampleStyleSheet()
         elements = []
 
-        # Color Palette
         brand_blue = colors.HexColor("#2563EB")
         dark_text = colors.HexColor("#0F172A")
         muted_text = colors.HexColor("#64748B")
         paid_green = colors.HexColor("#10B981")
         due_amber = colors.HexColor("#F59E0B")
+        overdue_red = colors.HexColor("#DC2626")
         bg_light = colors.HexColor("#F8FAFC")
 
-        # Custom Typographic Styles
+        status_color = due_amber
+        if invoice.status == InvoiceStatus.PAID:
+            status_color = paid_green
+        elif invoice.status in (InvoiceStatus.OVERDUE, InvoiceStatus.VOID):
+            status_color = overdue_red
+
         title_style = ParagraphStyle(
             "Title",
             parent=styles["Heading1"],
-            fontSize=22,
-            leading=26,
+            fontSize=20,
+            leading=24,
             textColor=brand_blue,
             fontName="Helvetica-Bold",
         )
@@ -78,65 +93,102 @@ class PDFInvoiceGenerator:
             fontSize=14,
             leading=16,
             fontName="Helvetica-Bold",
-            alignment=2,  # Right aligned
-            textColor=paid_green if invoice.status == InvoiceStatus.PAID else due_amber,
+            alignment=2,
+            textColor=status_color,
         )
 
-        # -------------------------------------------------------------
-        # 1. Header: Platform Name & Status Badge
-        # -------------------------------------------------------------
+        # 1. Header: Configurable Seller Details & Status Badge
+        seller_lines = [escape(settings.company_address)]
+        if settings.company_gstin:
+            seller_lines.append(f"GSTIN: {escape(settings.company_gstin)}")
+        seller_lines.append(f"Support: {escape(settings.support_email)}")
+
         header_table = Table(
             [
                 [
-                    Paragraph("BILLWISE", title_style),
+                    Paragraph(escape(settings.company_name.upper()), title_style),
                     Paragraph(f"[{invoice.status.value.upper()}]", badge_style),
                 ],
                 [
-                    Paragraph("Modern Subscription Billing Platform<br/>GSTIN: 29ABCDE1234F1Z5", muted_style),
-                    Paragraph(f"<b>Invoice #:</b> {invoice.number}", ParagraphStyle("InvNo", parent=body_style, alignment=2)),
-                ]
+                    Paragraph("<br/>".join(seller_lines), muted_style),
+                    Paragraph(
+                        f"<b>Invoice #:</b> {escape(invoice.number)}",
+                        ParagraphStyle("InvNo", parent=body_style, alignment=2),
+                    ),
+                ],
             ],
-            colWidths=[3.5 * inch, 3.5 * inch],
+            colWidths=[3.8 * inch, 3.2 * inch],
         )
-        header_table.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-        ]))
+        header_table.setStyle(
+            TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                ]
+            )
+        )
         elements.append(header_table)
         elements.append(Spacer(1, 16))
-        elements.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor("#E2E8F0"), spaceAfter=16))
+        elements.append(
+            HRFlowable(width="100%", thickness=1, color=colors.HexColor("#E2E8F0"), spaceAfter=16)
+        )
 
-        # -------------------------------------------------------------
-        # 2. Metadata: Billed To & Dates
-        # -------------------------------------------------------------
-        created_date_str = invoice.created_at.strftime("%B %d, %Y") if invoice.created_at else "N/A"
-        paid_date_str = invoice.paid_at.strftime("%B %d, %Y") if invoice.paid_at else "Pending"
+        # 2. Metadata: Billed To & Invoice/Payment Dates
+        issue_dt = invoice.issued_at or invoice.created_at
+        issue_date_str = issue_dt.strftime("%B %d, %Y") if issue_dt else "N/A"
+        due_date_str = invoice.due_at.strftime("%B %d, %Y") if invoice.due_at else "Upon Receipt"
+        if invoice.status == InvoiceStatus.VOID:
+            paid_date_str = "Voided"
+        elif invoice.paid_at:
+            paid_date_str = invoice.paid_at.strftime("%B %d, %Y")
+        else:
+            paid_date_str = "Pending"
+
+        billed_to_parts = [f"<b>{escape(customer_name)}</b>"]
+        if customer_company:
+            billed_to_parts.append(escape(customer_company))
+        billed_to_parts.append(escape(customer_email))
+        if customer_address:
+            billed_to_parts.append(escape(customer_address))
+        if customer_gstin:
+            billed_to_parts.append(f"GSTIN: {escape(customer_gstin)}")
+
+        payment_details_parts = [
+            f"<b>Issue Date:</b> {issue_date_str}",
+            f"<b>Due Date:</b> {due_date_str}",
+            f"<b>Payment Date:</b> {paid_date_str}",
+            f"<b>Currency:</b> {escape(invoice.currency)}",
+        ]
+        if getattr(invoice, "coupon_code", None):
+            payment_details_parts.append(f"<b>Coupon Applied:</b> {escape(invoice.coupon_code)}")
 
         meta_table = Table(
             [
                 [
                     Paragraph("<b>BILLED TO:</b>", muted_style),
-                    Paragraph("<b>PAYMENT DETAILS:</b>", muted_style),
+                    Paragraph("<b>INVOICE DETAILS:</b>", muted_style),
                 ],
                 [
-                    Paragraph(f"<b>{customer_name}</b><br/>{customer_email}", body_style),
-                    Paragraph(f"<b>Invoice Date:</b> {created_date_str}<br/><b>Payment Date:</b> {paid_date_str}<br/><b>Currency:</b> {invoice.currency}", body_style),
-                ]
+                    Paragraph("<br/>".join(billed_to_parts), body_style),
+                    Paragraph("<br/>".join(payment_details_parts), body_style),
+                ],
             ],
             colWidths=[3.5 * inch, 3.5 * inch],
         )
-        meta_table.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("BACKGROUND", (0, 0), (-1, -1), bg_light),
-            ("PADDING", (0, 0), (-1, -1), 10),
-            ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
-        ]))
+        meta_table.setStyle(
+            TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("BACKGROUND", (0, 0), (-1, -1), bg_light),
+                    ("PADDING", (0, 0), (-1, -1), 10),
+                    ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
+                ]
+            )
+        )
         elements.append(meta_table)
         elements.append(Spacer(1, 20))
 
-        # -------------------------------------------------------------
         # 3. Itemized Line Items Table
-        # -------------------------------------------------------------
         line_item_data = [
             [
                 Paragraph("<b>DESCRIPTION</b>", body_bold),
@@ -145,68 +197,102 @@ class PDFInvoiceGenerator:
             ]
         ]
 
-        for item in invoice.line_items:
-            kind_label = {
-                LineItemKind.BASE_FEE: "Base Fee",
-                LineItemKind.PRORATION_CHARGE: "Proration Charge",
-                LineItemKind.PRORATION_CREDIT: "Proration Credit",
-            }.get(item.kind, item.kind.value)
+        kind_labels = {
+            LineItemKind.BASE_FEE: "Base Fee",
+            LineItemKind.PRORATION_CHARGE: "Proration Charge",
+            LineItemKind.PRORATION_CREDIT: "Proration Credit",
+            LineItemKind.DISCOUNT: "Discount",
+            LineItemKind.TAX: "Tax",
+            LineItemKind.ONE_TIME: "One-Time",
+        }
 
-            line_item_data.append([
-                Paragraph(item.description, body_style),
-                Paragraph(kind_label, muted_style),
-                Paragraph(format_currency(item.amount_minor, invoice.currency), ParagraphStyle("RightAmt", parent=body_style, alignment=2)),
-            ])
+        for item in invoice.line_items:
+            kind_label = kind_labels.get(item.kind, item.kind.value)
+            line_item_data.append(
+                [
+                    Paragraph(escape(item.description), body_style),
+                    Paragraph(escape(kind_label), muted_style),
+                    Paragraph(
+                        format_currency(item.amount_minor, invoice.currency),
+                        ParagraphStyle("RightAmt", parent=body_style, alignment=2),
+                    ),
+                ]
+            )
 
         items_table = Table(line_item_data, colWidths=[4.0 * inch, 1.5 * inch, 1.5 * inch])
-        items_table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F1F5F9")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), dark_text),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-            ("TOPPADDING", (0, 0), (-1, -1), 8),
-            ("LINEBELOW", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ]))
+        items_table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F1F5F9")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), dark_text),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                    ("TOPPADDING", (0, 0), (-1, -1), 8),
+                    ("LINEBELOW", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ]
+            )
+        )
         elements.append(items_table)
         elements.append(Spacer(1, 16))
 
-        # -------------------------------------------------------------
         # 4. Financial Totals Section
-        # -------------------------------------------------------------
-        totals_table = Table(
-            [
-                ["Subtotal:", format_currency(invoice.subtotal_minor, invoice.currency)],
-                ["Tax (GST 18%):", format_currency(invoice.tax_minor, invoice.currency)],
-                ["Total Amount:", format_currency(invoice.total_minor, invoice.currency)],
-            ],
-            colWidths=[5.5 * inch, 1.5 * inch],
+        discount_minor = getattr(invoice, "discount_minor", 0) or 0
+        paid_minor = getattr(invoice, "paid_minor", 0) or 0
+        if invoice.status == InvoiceStatus.PAID and paid_minor == 0 and invoice.total_minor > 0:
+            paid_minor = invoice.total_minor
+        outstanding_minor = (
+            0 if invoice.status == InvoiceStatus.VOID else max(0, invoice.total_minor - paid_minor)
         )
-        totals_table.setStyle(TableStyle([
-            ("ALIGN", (0, 0), (-1, -1), "RIGHT"),
-            ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
-            ("FONTSIZE", (0, 0), (-1, -1), 10),
-            ("TEXTCOLOR", (0, 0), (-1, -1), dark_text),
-            ("FONTNAME", (0, 2), (-1, 2), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 2), (-1, 2), 12),
-            ("TEXTCOLOR", (0, 2), (-1, 2), brand_blue),
-            ("LINEABOVE", (0, 2), (-1, 2), 1, brand_blue),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ]))
+
+        tax_rate = getattr(invoice, "tax_rate_percent", None)
+        tax_label = f"Tax ({tax_rate:.2f}%):" if tax_rate is not None else "Tax (GST):"
+
+        totals_rows = [
+            ["Subtotal:", format_currency(invoice.subtotal_minor, invoice.currency)],
+        ]
+        if discount_minor > 0:
+            coupon_suffix = f" ({invoice.coupon_code})" if getattr(invoice, "coupon_code", None) else ""
+            totals_rows.append(
+                [f"Discount{coupon_suffix}:", format_currency(-discount_minor, invoice.currency)]
+            )
+        totals_rows.append([tax_label, format_currency(invoice.tax_minor, invoice.currency)])
+        total_row_idx = len(totals_rows)
+        totals_rows.append(["Total Amount:", format_currency(invoice.total_minor, invoice.currency)])
+        totals_rows.append(["Amount Paid:", format_currency(paid_minor, invoice.currency)])
+        totals_rows.append(["Outstanding Balance:", format_currency(outstanding_minor, invoice.currency)])
+
+        totals_table = Table(totals_rows, colWidths=[5.3 * inch, 1.7 * inch])
+        totals_table.setStyle(
+            TableStyle(
+                [
+                    ("ALIGN", (0, 0), (-1, -1), "RIGHT"),
+                    ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 10),
+                    ("TEXTCOLOR", (0, 0), (-1, -1), dark_text),
+                    ("FONTNAME", (0, total_row_idx), (-1, total_row_idx), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, total_row_idx), (-1, total_row_idx), 12),
+                    ("TEXTCOLOR", (0, total_row_idx), (-1, total_row_idx), brand_blue),
+                    ("LINEABOVE", (0, total_row_idx), (-1, total_row_idx), 1, brand_blue),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ]
+            )
+        )
         elements.append(totals_table)
-        elements.append(Spacer(1, 30))
+        elements.append(Spacer(1, 24))
 
-        # -------------------------------------------------------------
-        # 5. Footer & Compliance Note
-        # -------------------------------------------------------------
-        elements.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#CBD5E1"), spaceAfter=10))
-        elements.append(Paragraph(
-            "This is an electronically generated tax invoice. No signature is required.<br/>"
-            "Thank you for choosing BillWise! For billing questions, email support@billwise.com.",
-            ParagraphStyle("Footer", parent=muted_style, alignment=1)  # Centered
-        ))
+        # 5. Footer
+        elements.append(
+            HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#CBD5E1"), spaceAfter=10)
+        )
+        elements.append(
+            Paragraph(
+                f"This is an electronically generated invoice. No signature is required.<br/>"
+                f"For billing questions, email {escape(settings.support_email)}.",
+                ParagraphStyle("Footer", parent=muted_style, alignment=1),
+            )
+        )
 
-        # Build PDF in RAM
         doc.build(elements)
         pdf_bytes = buffer.getvalue()
         buffer.close()

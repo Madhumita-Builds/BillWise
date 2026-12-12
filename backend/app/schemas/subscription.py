@@ -11,6 +11,8 @@ class PlanSummaryResponse(BaseModel):
     name: str
     price_minor: int
     billing_interval: BillingInterval
+    description: str | None = None
+    features: list[str] | dict | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -24,9 +26,28 @@ class SubscriptionResponse(BaseModel):
     current_period_start: datetime
     current_period_end: datetime
     cancel_at_period_end: bool
+    paused_at: datetime | None = None
+    resumed_at: datetime | None = None
+    cancelled_at: datetime | None = None
+    expired_at: datetime | None = None
     plan: PlanSummaryResponse
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class CreateSubscriptionRequest(BaseModel):
+    plan_code: str
+    coupon_code: str | None = None
+
+
+class AdminCreateSubscriptionRequest(BaseModel):
+    customer_id: UUID
+    plan_code: str
+    coupon_code: str | None = None
+
+
+class CancelSubscriptionRequest(BaseModel):
+    immediate: bool = True
 
 
 class ChangePlanRequest(BaseModel):
