@@ -21,6 +21,8 @@ dist/
 .idea/
 .DS_Store
 
-# Local data
+# Local data & runtime state
 *.sqlite3
 pgdata/
+celerybeat-schedule*
+ascend/

@@ -1,7 +1,4 @@
 services:
-  # ─────────────────────────────────────────────────────────────────────────────
-  # PostgreSQL 16 — Managed by Docker, persisted via named volume
-  # ─────────────────────────────────────────────────────────────────────────────
   db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -10,7 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-billwise}
       POSTGRES_DB: ${POSTGRES_DB:-billwise}
     ports:
-      - "5433:5432"   # Use 5433 on host to avoid conflicts with local PostgreSQL
+      - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -19,9 +16,6 @@ services:
       timeout: 5s
       retries: 10
 
-  # ─────────────────────────────────────────────────────────────────────────────
-  # Redis 7 — Message broker for Celery asynchronous processing
-  # ─────────────────────────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -33,15 +27,11 @@ services:
       timeout: 3s
       retries: 5
 
-  # ─────────────────────────────────────────────────────────────────────────────
-  # BillWise FastAPI — Multi-stage built image
-  # Startup sequence: wait for db health → migrate → seed → serve
-  # ─────────────────────────────────────────────────────────────────────────────
   api:
     build:
       context: ./backend
       dockerfile: Dockerfile
-      target: runtime          # Use only the lean runtime stage
+      target: runtime
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-billwise}:${POSTGRES_PASSWORD:-billwise}@db:5432/${POSTGRES_DB:-billwise}
@@ -53,14 +43,15 @@ services:
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@billwise.com}
     command: >
       sh -c "
-        echo '⏳ Running database migrations...' &&
         alembic upgrade head &&
-        echo '🌱 Seeding default plans and demo users...' &&
         python -m scripts.seed &&
-        echo '🚀 Starting BillWise API server...' &&
-        uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+        uvicorn app.main:app --host 0.0.0.0 --port 8000
       "
     ports:
       - "8000:8000"
@@ -72,9 +63,6 @@ services:
       redis:
         condition: service_healthy
 
-  # ─────────────────────────────────────────────────────────────────────────────
-  # Celery Background Worker — Processes automated billing & notifications
-  # ─────────────────────────────────────────────────────────────────────────────
   worker:
     build:
       context: ./backend
@@ -86,6 +74,10 @@ services:
       REDIS_URL: redis://redis:6379/0
       APP_ENV: ${APP_ENV:-development}
       SECRET_KEY: ${SECRET_KEY:-dev-secret-change-in-production}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@billwise.com}
     command: celery -A app.core.celery_app worker --loglevel=info
     volumes:
       - ./backend:/app
@@ -94,6 +86,43 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+  beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: runtime
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-billwise}:${POSTGRES_PASSWORD:-billwise}@db:5432/${POSTGRES_DB:-billwise}
+      REDIS_URL: redis://redis:6379/0
+      APP_ENV: ${APP_ENV:-development}
+      SECRET_KEY: ${SECRET_KEY:-dev-secret-change-in-production}
+    command: celery -A app.core.celery_app beat --loglevel=info
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
 
 volumes:
   pgdata:
