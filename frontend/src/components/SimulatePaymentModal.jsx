@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import api from '../api/client';
-import { CreditCard, CheckCircle2, AlertTriangle, X, ShieldAlert, Zap } from 'lucide-react';
+import { CreditCard, CheckCircle2, AlertTriangle, X, ShieldAlert } from 'lucide-react';
 
 export default function SimulatePaymentModal({ invoice, isOpen, onClose, onPaymentSimulated }) {
   const [loading, setLoading] = useState(false);
@@ -23,7 +23,7 @@ export default function SimulatePaymentModal({ invoice, isOpen, onClose, onPayme
         onPaymentSimulated();
         onClose();
         setResultMsg(null);
-      }, 1600);
+      }, 1500);
     } catch (err) {
       setResultMsg({
         type: 'error',
@@ -35,81 +35,86 @@ export default function SimulatePaymentModal({ invoice, isOpen, onClose, onPayme
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-      <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 relative space-y-5">
-        {/* Close Button */}
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071A13]/85 backdrop-blur-sm">
+      <div className="fw-card-elevated max-w-md w-full p-6 sm:p-8 shadow-2xl relative space-y-5 bw-fade-up">
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-full hover:bg-slate-100 transition"
+          className="absolute top-5 right-5 bg-[#0D281C] hover:bg-[#153D2B] text-[#A7B9AD] hover:text-[#F3F5EC] border border-[rgba(155,231,181,0.16)] w-9 h-9 rounded-xl flex items-center justify-center transition cursor-pointer"
+          aria-label="Close modal"
         >
-          <X className="w-5 h-5" />
+          <X className="w-4 h-4" />
         </button>
 
-        {/* Header */}
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center">
+        <div className="flex items-center space-x-3 pr-8">
+          <div className="w-11 h-11 rounded-xl bg-[#0D281C] border border-[rgba(155,231,181,0.2)] text-[#9BE7B5] flex items-center justify-center">
             <CreditCard className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-lg font-bold text-slate-900">Payment Gateway Simulator</h3>
-            <p className="text-xs text-slate-500">Test real-time webhook transitions & state reaction</p>
+            <h3 className="font-display text-lg font-bold text-[#F3F5EC]">
+              Simulated Payment Checkout
+            </h3>
+            <p className="text-xs text-[#A7B9AD]">
+              Development simulator — no real bank charge occurs
+            </p>
           </div>
         </div>
 
-        {/* Invoice Summary Box */}
-        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
-          <div className="flex justify-between text-xs text-slate-500">
+        <div className="p-4 rounded-2xl bg-[#0D281C] border border-[rgba(155,231,181,0.14)] space-y-2">
+          <div className="flex justify-between text-xs text-[#A7B9AD]">
             <span>Invoice Number</span>
-            <span className="font-mono font-bold text-slate-800">{invoice.number}</span>
+            <span className="font-mono-num font-semibold text-[#F3F5EC]">{invoice.number}</span>
           </div>
-          <div className="flex justify-between items-baseline pt-1 border-t border-slate-200">
-            <span className="text-xs font-semibold text-slate-600">Total Due (incl. 18% GST)</span>
-            <span className="text-xl font-extrabold text-blue-600">
-              ₹{(invoice.total_minor / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          <div className="flex justify-between items-baseline pt-2 border-t border-[rgba(155,231,181,0.12)]">
+            <span className="text-xs font-semibold text-[#A7B9AD]">Total Due</span>
+            <span className="font-mono-num text-2xl font-bold text-[#9BE7B5]">
+              ₹{((invoice.outstanding_minor ?? invoice.total_minor) / 100).toLocaleString('en-IN', {
+                minimumFractionDigits: 2,
+              })}
             </span>
           </div>
         </div>
 
         {resultMsg && (
           <div
-            className={`p-3 rounded-xl text-xs font-medium flex items-center space-x-2 ${
+            className={`p-3.5 rounded-xl text-xs font-semibold flex items-center space-x-2 ${
               resultMsg.type === 'success'
-                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                : 'bg-amber-50 text-amber-800 border border-amber-200'
+                ? 'bg-[#35B875]/15 text-[#9BE7B5] border border-[#9BE7B5]/35'
+                : 'bg-[#E9A23B]/15 text-[#F7C873] border border-[#E9A23B]/35'
             }`}
           >
             {resultMsg.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[#9BE7B5] shrink-0" />
             ) : (
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-[#F7C873] shrink-0" />
             )}
             <span>{resultMsg.text}</span>
           </div>
         )}
 
-        {/* Simulation Action Buttons */}
-        <div className="space-y-3 pt-2">
+        <div className="space-y-3 pt-1">
           <button
             onClick={() => handleSimulate('succeeded')}
             disabled={loading}
-            className="w-full py-3 px-4 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 shadow-md shadow-emerald-600/20 flex items-center justify-center space-x-2 transition disabled:opacity-50 cursor-pointer"
+            className="fw-btn-primary w-full py-3 px-5 text-xs sm:text-sm flex items-center justify-center space-x-2 cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>{loading ? 'Processing...' : 'Simulate Payment Success (200 OK)'}</span>
+            <span>{loading ? 'Processing...' : 'Simulate Payment Success (Test Mode)'}</span>
           </button>
 
           <button
             onClick={() => handleSimulate('failed')}
             disabled={loading}
-            className="w-full py-3 px-4 rounded-xl text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 shadow-sm flex items-center justify-center space-x-2 transition disabled:opacity-50 cursor-pointer"
+            className="w-full py-3 px-5 rounded-full text-xs font-semibold text-[#F7C873] bg-[#E9A23B]/15 hover:bg-[#E9A23B]/25 border border-[#E9A23B]/30 flex items-center justify-center space-x-2 transition disabled:opacity-50 cursor-pointer"
           >
-            <ShieldAlert className="w-4 h-4 text-amber-600" />
+            <ShieldAlert className="w-4 h-4 text-[#F7C873]" />
             <span>{loading ? 'Processing...' : 'Simulate Payment Failure (Trigger Dunning)'}</span>
           </button>
         </div>
 
-        <p className="text-[11px] text-center text-slate-400">
-          Success marks invoice <span className="font-semibold text-emerald-600">PAID</span>. Failure shifts subscription to <span className="font-semibold text-amber-600">PAST_DUE</span> and throttles cloud compute quota.
+        <p className="text-[11px] text-center text-[#738A7B]">
+          Success records a simulated payment and marks invoice{' '}
+          <span className="font-semibold text-[#9BE7B5]">PAID</span>. Failure shifts subscription to{' '}
+          <span className="font-semibold text-[#F7C873]">PAST_DUE</span>.
         </p>
       </div>
     </div>
