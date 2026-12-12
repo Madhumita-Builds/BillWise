@@ -45,9 +45,23 @@ class Settings(BaseSettings):
     def normalize_database_url(cls, v: str) -> str:
         if isinstance(v, str):
             if v.startswith("postgres://"):
-                return v.replace("postgres://", "postgresql+asyncpg://", 1)
-            if v.startswith("postgresql://"):
-                return v.replace("postgresql://", "postgresql+asyncpg://", 1)
+                v = v.replace("postgres://", "postgresql+asyncpg://", 1)
+            elif v.startswith("postgresql://"):
+                v = v.replace("postgresql://", "postgresql+asyncpg://", 1)
+            # asyncpg uses `ssl=require` instead of libpq `sslmode=require` / `channel_binding`
+            if "postgresql+asyncpg://" in v and ("sslmode=" in v or "channel_binding=" in v):
+                from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+                parsed = urlparse(v)
+                params = []
+                for k, val in parse_qsl(parsed.query, keep_blank_values=True):
+                    if k == "sslmode":
+                        if val in ("require", "verify-ca", "verify-full"):
+                            params.append(("ssl", "require"))
+                    elif k == "channel_binding":
+                        continue
+                    else:
+                        params.append((k, val))
+                v = urlunparse(parsed._replace(query=urlencode(params)))
         return v
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
