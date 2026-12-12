@@ -1,548 +1,773 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { 
-  Sparkles, 
-  ArrowRight, 
-  CreditCard, 
-  ShieldCheck, 
-  RefreshCw, 
-  FileText, 
-  Zap, 
-  CheckCircle2, 
-  AlertTriangle, 
-  Cpu, 
-  TrendingUp, 
-  Lock, 
-  Calendar, 
-  Download, 
-  Check, 
-  ChevronRight,
-  Terminal,
-  Activity,
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import api from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import Navbar from '../components/Navbar';
+import BillWiseLogo from '../components/BillWiseLogo';
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  CreditCard,
+  FileText,
   Layers,
-  Globe
+  Mail,
+  Percent,
+  RefreshCw,
+  Search,
+  Server,
+  ShieldCheck,
+  TrendingUp,
+  Users,
 } from 'lucide-react';
 
-const PLANS = [
-  { code: 'starter', name: 'Starter', price: '₹499', period: '/month', desc: 'For early-stage SaaS startups', featured: false, features: ['Up to 500 subscriptions', 'Automated proration engine', 'Standard email webhooks', 'PDF invoice generation'] },
-  { code: 'pro', name: 'Pro', price: '₹1,499', period: '/month', desc: 'For fast-growing SaaS products', featured: true, features: ['Up to 5,000 subscriptions', 'Smart Dunning retry engine', 'HMAC-SHA256 Webhooks', '18% GST Compliant PDFs', 'Customer Billing Portal'] },
-  { code: 'business', name: 'Business', price: '₹4,999', period: '/month', desc: 'For established software companies', featured: false, features: ['Up to 50,000 subscriptions', 'Custom retry backoff intervals', 'Dedicated audit log retention', 'Role-based access control (RBAC)', 'Priority 24/7 SLA support'] },
+const FALLING_COINS = [
+  { left: '4%', size: 42, dur: '6.8s', delay: '-1.2s', glyph: '₹' },
+  { left: '11%', size: 32, dur: '8.2s', delay: '-4.5s', glyph: 'B' },
+  { left: '18%', size: 50, dur: '7.1s', delay: '-2.8s', glyph: '₹' },
+  { left: '25%', size: 36, dur: '9.0s', delay: '-6.1s', glyph: '₹' },
+  { left: '33%', size: 46, dur: '6.4s', delay: '-0.7s', glyph: 'B' },
+  { left: '41%', size: 30, dur: '7.9s', delay: '-5.2s', glyph: '₹' },
+  { left: '54%', size: 34, dur: '8.4s', delay: '-3.1s', glyph: 'B' },
+  { left: '62%', size: 48, dur: '6.6s', delay: '-4.9s', glyph: '₹' },
+  { left: '70%', size: 38, dur: '7.4s', delay: '-1.9s', glyph: '₹' },
+  { left: '77%', size: 54, dur: '8.8s', delay: '-6.4s', glyph: 'B' },
+  { left: '84%', size: 36, dur: '6.2s', delay: '-2.3s', glyph: '₹' },
+  { left: '91%', size: 46, dur: '7.7s', delay: '-5.6s', glyph: '₹' },
+  { left: '96%', size: 32, dur: '8.1s', delay: '-0.9s', glyph: 'B' },
+];
+
+const FAQ_ITEMS = [
+  {
+    q: 'How does BillWise separate Admin, Staff, and Customer access?',
+    a: 'Every account signs in through JWT-authenticated role-based access control. Customers only see their own subscriptions, invoices, payments, ledger, and cloud quotas. Staff manage customer onboarding, one-time invoices, and refunds, while Admins control plans, taxes, coupons, staff users, and global analytics.',
+  },
+  {
+    q: 'Are taxes, coupons, and mid-cycle plan changes calculated automatically?',
+    a: 'Yes. BillWise uses Decimal-exact monetary math in paise on the backend. Percentage or fixed coupons apply before configurable GST, and mid-cycle upgrades or downgrades compute second-level prorated credits and charges with tax consistency.',
+  },
+  {
+    q: 'How do payments work in BillWise right now?',
+    a: 'BillWise includes a Razorpay adapter architecture, with simulated checkout enabled by default for development and testing. Simulated payments record real invoice status transitions, ledger entries, and dunning states in PostgreSQL without charging any real bank account.',
+  },
+  {
+    q: 'Can customers download GST-ready PDF invoices?',
+    a: 'Yes. Every subscription or one-time invoice can be downloaded as a formatted PDF directly from the Customer or Staff portal, showing seller details, customer GSTIN/billing address, line items, coupon discounts, tax breakdown, paid amount, and outstanding balance.',
+  },
+  {
+    q: 'How are recurring renewals and failed payments handled?',
+    a: 'Celery Beat background scanners detect due subscriptions, generate renewal invoices idempotently without duplicates, and run automated dunning retries if a payment fails—shifting overdue subscriptions cleanly through PAST_DUE and recovery.',
+  },
+];
+
+const LIGHT_BARS_LEFT = [
+  { h: '420px', w: '68px' },
+  { h: '340px', w: '68px' },
+  { h: '260px', w: '68px' },
+  { h: '185px', w: '68px' },
+];
+
+const LIGHT_BARS_RIGHT = [
+  { h: '185px', w: '68px' },
+  { h: '260px', w: '68px' },
+  { h: '340px', w: '68px' },
+  { h: '420px', w: '68px' },
 ];
 
 export default function LandingPage() {
-  const [tilt, setTilt] = useState({ x: 0, y: 0 });
+  const { isAuthenticated, user } = useAuth();
+  const navigate = useNavigate();
 
-  // Subtle interactive 3D pointer tilt
-  const handleMouseMove = (e) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / rect.width - 0.5;
-    const y = (e.clientY - rect.top) / rect.height - 0.5;
-    setTilt({ x: x * 12, y: -y * 12 });
-  };
+  const [plans, setPlans] = useState([]);
+  const [plansLoading, setPlansLoading] = useState(true);
+  const [interval, setInterval] = useState('all');
 
-  const handleMouseLeave = () => {
-    setTilt({ x: 0, y: 0 });
-  };
+  const [faqQuery, setFaqQuery] = useState('');
+  const [openFaqIndex, setOpenFaqIndex] = useState(0);
+
+  const homePath =
+    user?.role === 'admin' ? '/admin' : user?.role === 'staff' ? '/staff' : '/dashboard';
+
+  // Fetch live active catalog plans
+  useEffect(() => {
+    let active = true;
+    const params = interval !== 'all' ? { interval } : {};
+    api
+      .get('/catalog/plans', { params })
+      .then((res) => {
+        if (active) setPlans(Array.isArray(res.data) ? res.data : []);
+      })
+      .catch(() => {
+        if (active) setPlans([]);
+      })
+      .finally(() => {
+        if (active) setPlansLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [interval]);
+
+  // Scroll reveal
+  useEffect(() => {
+    const els = document.querySelectorAll('.obs-reveal');
+    if (!('IntersectionObserver' in window)) {
+      els.forEach((el) => el.classList.add('is-visible'));
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            io.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12 }
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
+
+  const filteredFaqs = FAQ_ITEMS.filter((item) => {
+    const q = faqQuery.trim().toLowerCase();
+    if (!q) return true;
+    return item.q.toLowerCase().includes(q) || item.a.toLowerCase().includes(q);
+  });
+
+  const formatINR = (minor) =>
+    new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: 'INR',
+      maximumFractionDigits: 0,
+    }).format((minor || 0) / 100);
 
   return (
-    <div className="min-h-screen bg-[#FAFBFC] text-slate-900 font-sans selection:bg-blue-600 selection:text-white relative overflow-x-hidden">
-      
-      {/* ========================================================= */}
-      {/* 1. FLOATING TRANSLUCENT NAVIGATION                        */}
-      {/* ========================================================= */}
-      <header className="fixed top-5 inset-x-0 z-50 flex justify-center px-4 sm:px-6 pointer-events-none">
-        <nav className="pointer-events-auto max-w-5xl w-full bg-white/80 backdrop-blur-xl border border-white/80 shadow-[0_10px_35px_rgba(0,0,0,0.06)] rounded-full px-5 sm:px-7 py-3 flex items-center justify-between transition-all duration-300">
-          
-          {/* Brand Wordmark */}
-          <div className="flex items-center space-x-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-md shadow-blue-500/25">
-              <CreditCard className="w-5 h-5" />
-            </div>
-            <div className="flex items-baseline space-x-1">
-              <span className="text-lg font-black tracking-tight text-slate-900">BILLWISE</span>
-              <span className="text-[10px] font-extrabold uppercase bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full">SaaS</span>
-            </div>
-          </div>
-
-          {/* Nav Links */}
-          <div className="hidden md:flex items-center space-x-7 text-xs font-semibold text-slate-600">
-            <a href="#features" className="hover:text-blue-600 transition-colors">Features</a>
-            <a href="#proration" className="hover:text-blue-600 transition-colors">Proration</a>
-            <a href="#dunning" className="hover:text-blue-600 transition-colors">Dunning Engine</a>
-            <a href="#pricing" className="hover:text-blue-600 transition-colors">Pricing</a>
-          </div>
-
-          {/* Action Buttons */}
-          <div className="flex items-center space-x-3">
-            <Link
-              to="/login"
-              className="text-xs font-semibold text-slate-700 hover:text-blue-600 px-3 py-1.5 transition-colors"
-            >
-              Sign In
-            </Link>
-            <Link
-              to="/login"
-              className="relative group overflow-hidden rounded-full px-4 sm:px-5 py-2 text-xs font-bold text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 shadow-md shadow-blue-500/25 hover:shadow-lg hover:shadow-blue-500/40 transition-all active:scale-95"
-            >
-              <span className="relative z-10 flex items-center space-x-1.5">
-                <span>Launch Demo</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-              </span>
-            </Link>
-          </div>
-        </nav>
-      </header>
+    <div className="fw-page">
+      <Navbar variant="dark" />
 
       {/* ========================================================= */}
-      {/* 2. HIGH-IMPACT HERO SECTION WITH 3D INTERFACE MOCKUP      */}
+      {/* 1. FULL-SCREEN CINEMATIC FOREST HERO + 3D METALLIC COINS  */}
       {/* ========================================================= */}
-      <section className="relative pt-36 sm:pt-44 pb-20 sm:pb-32 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto bg-tech-grid">
-        
-        {/* Ambient Radial Lighting */}
-        <div className="absolute top-20 left-1/4 w-96 h-96 bg-blue-500/15 rounded-full blur-3xl pointer-events-none animate-pulse-glow" />
-        <div className="absolute top-40 right-1/4 w-[30rem] h-[30rem] bg-indigo-500/15 rounded-full blur-3xl pointer-events-none animate-pulse-glow" />
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-center">
-          
-          {/* LEFT COLUMN: Value Proposition */}
-          <div className="lg:col-span-6 space-y-7 text-left z-10">
-            
-            {/* Announcement Pill */}
-            <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-blue-50/90 border border-blue-200/60 shadow-sm">
-              <span className="flex h-2 w-2 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-600"></span>
-              </span>
-              <span className="text-xs font-semibold text-blue-900 tracking-wide">
-                Precision SaaS Recurring Billing & Proration Engine
-              </span>
-            </div>
-
-            {/* Headline */}
-            <h1 className="text-4xl sm:text-6xl font-black tracking-tight text-slate-900 leading-[1.08]">
-              Automate Billing.{' '}
-              <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 bg-clip-text text-transparent">
-                Recover Churn.
-              </span>{' '}
-              Scale Revenue.
-            </h1>
-
-            {/* Description */}
-            <p className="text-base sm:text-lg text-slate-600 max-w-xl leading-relaxed">
-              The production-grade subscription billing platform with second-level proration math, automated dunning recovery, and compliant GST PDF invoicing. Zero floating-point drift.
-            </p>
-
-            {/* CTAs */}
-            <div className="flex flex-wrap items-center gap-4 pt-2">
-              <Link
-                to="/login"
-                className="inline-flex items-center space-x-2 px-7 py-3.5 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 shadow-xl shadow-blue-600/30 hover:shadow-blue-600/40 hover:-translate-y-0.5 transition-all"
-              >
-                <span>Launch Live Dashboard</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-
-              <a
-                href="#pricing"
-                className="inline-flex items-center space-x-2 px-6 py-3.5 rounded-xl font-bold text-sm text-slate-700 bg-white border border-slate-200 shadow-sm hover:border-slate-300 hover:bg-slate-50 transition-all"
-              >
-                <span>Explore Plans</span>
-              </a>
-            </div>
-
-            {/* Proof Badges */}
-            <div className="flex items-center space-x-4 pt-4 text-xs text-slate-600">
-              <div className="flex items-center space-x-1.5 font-semibold text-slate-800">
-                <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                <span>Zero Float Rounding (Integer Paise)</span>
-              </div>
-              <div className="flex items-center space-x-1.5 font-semibold text-slate-800">
-                <ShieldCheck className="w-4 h-4 text-blue-600" />
-                <span>HMAC-SHA256 Webhooks</span>
-              </div>
-            </div>
+      <section className="relative min-h-[92vh] flex items-center justify-center overflow-hidden bg-[#071A13] border-b border-[rgba(155,231,181,0.12)]">
+        {/* Stepped Emerald Light Bars (Zentrade/Fundora-inspired) */}
+        <div
+          aria-hidden="true"
+          className="hidden lg:flex items-start justify-between absolute inset-x-0 top-0 pointer-events-none px-8 opacity-75"
+        >
+          <div className="flex items-start gap-2.5">
+            {LIGHT_BARS_LEFT.map((bar, idx) => (
+              <div
+                key={`l-${idx}`}
+                className="fw-light-bar rounded-b-2xl"
+                style={{ width: bar.w, height: bar.h }}
+              />
+            ))}
           </div>
-
-          {/* RIGHT COLUMN: 3D Product Interface Mockup + Floating Depth Cards */}
-          <div 
-            className="lg:col-span-6 relative perspective-1200 flex justify-center items-center"
-            onMouseMove={handleMouseMove}
-            onMouseLeave={handleMouseLeave}
-          >
-            
-            {/* Ambient Background Glow Orb */}
-            <div className="absolute w-[28rem] h-[28rem] bg-gradient-to-tr from-blue-500/20 via-indigo-500/20 to-purple-500/20 rounded-full blur-3xl pointer-events-none" />
-
-            {/* 3D TILTED MAIN MOCKUP (BillWise Billing Control Plane) */}
-            <div 
-              style={{
-                transform: `rotateY(${tilt.x - 8}deg) rotateX(${tilt.y + 6}deg) rotateZ(-1deg)`,
-                transition: 'transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1)',
-              }}
-              className="relative w-full max-w-lg bg-white/95 backdrop-blur-2xl border border-white/90 rounded-3xl p-6 shadow-[0_25px_60px_-15px_rgba(37,99,235,0.25),0_15px_30px_rgba(0,0,0,0.06)] transition-all preserve-3d"
-            >
-              
-              {/* Header inside Mockup */}
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-                <div className="flex items-center space-x-2">
-                  <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-[11px] font-extrabold uppercase tracking-widest text-blue-600">
-                    Live Subscription Control Plane
-                  </span>
-                </div>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  Status: ACTIVE
-                </span>
-              </div>
-
-              {/* Plan Card Inside Mockup */}
-              <div className="pt-4 space-y-3">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h3 className="text-xl font-black text-slate-900 tracking-tight">
-                      Pro Plan Subscription
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">Customer: developer@billwise.com</p>
-                  </div>
-                  <div className="bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200/70 rounded-xl p-2.5 text-right shadow-sm">
-                    <span className="text-[10px] font-bold uppercase text-blue-800 block">Monthly Rate</span>
-                    <span className="text-base font-black text-blue-600">₹1,499.00</span>
-                  </div>
-                </div>
-
-                {/* Mid-Cycle Proration Calculation Preview */}
-                <div className="p-3.5 rounded-2xl bg-slate-900 text-white shadow-inner space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-300">Mid-Cycle Plan Upgrade Preview</span>
-                    <span className="font-mono text-cyan-400 text-[10px] bg-cyan-950 px-2 py-0.5 rounded">PRORATED</span>
-                  </div>
-                  <div className="space-y-1 text-[11px] font-mono border-t border-slate-800 pt-2">
-                    <div className="flex justify-between text-emerald-400">
-                      <span>+ Remaining Pro Plan Charge:</span>
-                      <span>+₹1,000.00</span>
-                    </div>
-                    <div className="flex justify-between text-amber-400">
-                      <span>- Unused Starter Plan Credit:</span>
-                      <span>-₹333.33</span>
-                    </div>
-                    <div className="flex justify-between text-white font-bold pt-1 border-t border-slate-700">
-                      <span>Net Immediate Due:</span>
-                      <span className="text-cyan-300">₹666.67</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Progress bar of current cycle */}
-                <div className="space-y-1 pt-1">
-                  <div className="flex justify-between text-xs font-semibold text-slate-600">
-                    <span>Billing Cycle: Day 10 of 30</span>
-                    <span className="text-blue-600 font-bold">66% Cycle Left</span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                    <div className="h-full bg-gradient-to-r from-blue-600 to-indigo-600 w-[33%] rounded-full" />
-                  </div>
-                </div>
-
-                {/* Invoices List preview */}
-                <div className="pt-2 space-y-1.5">
-                  <div className="flex justify-between items-center text-xs font-bold text-slate-400 uppercase tracking-wider">
-                    <span>Recent Invoices</span>
-                    <span className="text-blue-600 cursor-pointer">All Invoices →</span>
-                  </div>
-                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs">
-                    <div className="flex items-center space-x-2">
-                      <FileText className="w-4 h-4 text-blue-600" />
-                      <span className="font-bold text-slate-900">INV-2026-000022</span>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <span className="font-bold text-emerald-600">₹1,499.00 PAID</span>
-                      <span className="text-[10px] bg-slate-200 px-1.5 py-0.5 rounded font-mono">PDF</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* ======================================================= */}
-            {/* FLOATING UI CARDS AT DIFFERENT DEPTHS                   */}
-            {/* ======================================================= */}
-            
-            {/* Floating Card 1: Top-Left "Invoice Generated PDF" */}
-            <div className="absolute -top-6 -left-6 sm:-left-10 bg-white/95 backdrop-blur-xl border border-white p-3.5 rounded-2xl shadow-xl shadow-blue-500/10 flex items-center space-x-3 animate-float-slow z-20">
-              <div className="w-8 h-8 rounded-xl bg-blue-100 flex items-center justify-center text-blue-600">
-                <Download className="w-4 h-4" />
-              </div>
-              <div className="text-left">
-                <span className="text-xs font-bold text-slate-900 block leading-tight">GST Tax Invoice</span>
-                <span className="text-[10px] text-blue-600 font-semibold">ReportLab Compiled (RAM)</span>
-              </div>
-            </div>
-
-            {/* Floating Card 2: Top-Right "Dunning Recovered" */}
-            <div className="absolute top-10 -right-6 sm:-right-8 bg-white/95 backdrop-blur-xl border border-white p-3 rounded-2xl shadow-xl shadow-blue-500/10 flex items-center space-x-2.5 animate-float-delayed z-20">
-              <div className="w-8 h-8 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-600">
-                <RefreshCw className="w-4 h-4" />
-              </div>
-              <div className="text-left">
-                <span className="text-xs font-bold text-slate-900 block leading-tight">Dunning Recovered!</span>
-                <span className="text-[10px] text-emerald-600 font-semibold">PAST_DUE → ACTIVE</span>
-              </div>
-            </div>
-
-            {/* Floating Card 3: Bottom-Left "Webhook HMAC-SHA256" */}
-            <div className="absolute -bottom-6 -left-4 sm:-left-8 bg-white/95 backdrop-blur-xl border border-white p-3 rounded-2xl shadow-xl shadow-blue-500/10 flex items-center space-x-3 animate-float-reverse z-20">
-              <div className="w-8 h-8 rounded-xl bg-violet-100 flex items-center justify-center text-violet-600">
-                <ShieldCheck className="w-4 h-4" />
-              </div>
-              <div className="text-left">
-                <span className="text-xs font-bold text-slate-900 block leading-tight">HMAC-SHA256 Verified</span>
-                <span className="text-[10px] text-violet-600 font-semibold">Zero Timing Attacks</span>
-              </div>
-            </div>
-
-            {/* Floating Card 4: Bottom-Right "Revenue Telemetry" */}
-            <div className="absolute bottom-12 -right-4 sm:-right-8 bg-gradient-to-r from-blue-600 to-indigo-600 text-white p-3 rounded-2xl shadow-xl shadow-blue-500/25 flex items-center space-x-2.5 animate-float-slow z-20">
-              <TrendingUp className="w-5 h-5 text-cyan-200" />
-              <div className="text-left">
-                <span className="text-xs font-black block leading-tight">₹12.4L Collected</span>
-                <span className="text-[9px] uppercase tracking-wider text-blue-100 font-semibold">+18.4% This Month</span>
-              </div>
-            </div>
-
-            {/* 3D Isometric Tech Props */}
-            <div className="absolute -top-12 right-20 w-14 h-14 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 border-2 border-cyan-400/80 shadow-[0_0_20px_rgba(34,211,238,0.4)] flex items-center justify-center animate-float-delayed pointer-events-none">
-              <Cpu className="w-7 h-7 text-cyan-400" />
-            </div>
-
-            <div className="absolute -bottom-10 right-28 w-12 h-12 rounded-xl bg-white/40 backdrop-blur-md border border-white/80 shadow-lg flex items-center justify-center animate-float-reverse pointer-events-none">
-              <Activity className="w-6 h-6 text-indigo-600" />
-            </div>
+          <div className="flex items-start gap-2.5">
+            {LIGHT_BARS_RIGHT.map((bar, idx) => (
+              <div
+                key={`r-${idx}`}
+                className="fw-light-bar rounded-b-2xl"
+                style={{ width: bar.w, height: bar.h }}
+              />
+            ))}
           </div>
         </div>
-      </section>
 
-      {/* ========================================================= */}
-      {/* 3. CORE CAPABILITIES (Features Grid)                      */}
-      {/* ========================================================= */}
-      <section id="features" className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-slate-100">
-        <div className="text-center max-w-2xl mx-auto mb-16 space-y-3">
-          <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-bold border border-blue-200">
-            <Zap className="w-3.5 h-3.5" />
-            <span>Architecture Pillars</span>
-          </div>
-          <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">
-            Engineered for Financial Integrity
-          </h2>
-          <p className="text-sm sm:text-base text-slate-600">
-            Every layer of BillWise guarantees mathematical accuracy, cryptographic security, and automated revenue recovery.
-          </p>
-        </div>
+        {/* Central Forest Emerald Radial Glow */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[780px] h-[520px] rounded-full opacity-60 blur-[130px]"
+          style={{ background: 'radial-gradient(circle, #1D5E41 0%, #071A13 72%)' }}
+        />
 
-        {/* 3 Flagship Feature Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          
-          {/* Card 1: Pure Proration Math */}
-          <div className="group bg-white rounded-3xl border border-slate-200/80 overflow-hidden shadow-sm hover:shadow-2xl hover:border-blue-300 hover:-translate-y-1.5 transition-all duration-300 p-8 space-y-5">
-            <div className="w-12 h-12 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center shadow-sm">
-              <RefreshCw className="w-6 h-6" />
-            </div>
-            <h3 className="text-xl font-bold text-slate-900 group-hover:text-blue-600 transition-colors">
-              Pure Proration Math
-            </h3>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Second-level precision proration credit and charge formulas with integer paise storage. Completely eliminates floating-point rounding errors during mid-cycle tier changes.
-            </p>
-            <div className="pt-2 text-xs font-mono font-semibold text-blue-700 flex items-center space-x-1">
-              <span>calculate_proration()</span>
-              <ChevronRight className="w-4 h-4" />
-            </div>
-          </div>
-
-          {/* Card 2: Automated Dunning Engine */}
-          <div id="dunning" className="group bg-white rounded-3xl border border-slate-200/80 overflow-hidden shadow-sm hover:shadow-2xl hover:border-indigo-300 hover:-translate-y-1.5 transition-all duration-300 p-8 space-y-5">
-            <div className="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center shadow-sm">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
-            <h3 className="text-xl font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">
-              Automated Dunning Engine
-            </h3>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Fights involuntary churn through a smart retry schedule (Days 1, 3, 5). Grants a customer grace period in <code className="text-xs bg-slate-100 px-1 py-0.5 rounded">PAST_DUE</code> and recovers to <code className="text-xs bg-slate-100 px-1 py-0.5 rounded">ACTIVE</code> upon payment.
-            </p>
-            <div className="pt-2 text-xs font-mono font-semibold text-indigo-700 flex items-center space-x-1">
-              <span>process_dunning_retries()</span>
-              <ChevronRight className="w-4 h-4" />
-            </div>
-          </div>
-
-          {/* Card 3: In-Memory PDF Generation */}
-          <div className="group bg-white rounded-3xl border border-slate-200/80 overflow-hidden shadow-sm hover:shadow-2xl hover:border-violet-300 hover:-translate-y-1.5 transition-all duration-300 p-8 space-y-5">
-            <div className="w-12 h-12 rounded-2xl bg-violet-100 text-violet-600 flex items-center justify-center shadow-sm">
-              <FileText className="w-6 h-6" />
-            </div>
-            <h3 className="text-xl font-bold text-slate-900 group-hover:text-violet-600 transition-colors">
-              Stateless PDF Invoicing
-            </h3>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Server-side compiled ReportLab tax invoices rendered strictly in RAM (<code className="text-xs bg-slate-100 px-1 py-0.5 rounded">io.BytesIO</code>). Zero server disk exhaustion, 18% GST itemization, and authenticated IDOR protection.
-            </p>
-            <div className="pt-2 text-xs font-mono font-semibold text-violet-700 flex items-center space-x-1">
-              <span>GET /api/invoices/{'{id}'}/pdf</span>
-              <ChevronRight className="w-4 h-4" />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ========================================================= */}
-      {/* 4. PRICING PLANS SECTION                                  */}
-      {/* ========================================================= */}
-      <section id="pricing" className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-slate-200/80">
-        <div className="text-center max-w-2xl mx-auto mb-16 space-y-3">
-          <span className="text-xs font-extrabold uppercase tracking-widest text-blue-600">Transparent Pricing</span>
-          <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">
-            Plans Designed to Scale With You
-          </h2>
-          <p className="text-sm sm:text-base text-slate-600">
-            Switch plans at any moment. BillWise automatically prorates the exact second-level difference.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 items-stretch">
-          {PLANS.map((plan) => (
+        {/* Falling 3D Metallic Coins */}
+        <div aria-hidden="true" className="fw-coin-stage pointer-events-none absolute inset-0 overflow-hidden">
+          {FALLING_COINS.map((coin, idx) => (
             <div
-              key={plan.code}
-              className={`rounded-3xl p-8 flex flex-col justify-between transition-all duration-300 ${
-                plan.featured
-                  ? 'bg-slate-900 text-white shadow-2xl scale-105 border-2 border-blue-500 relative'
-                  : 'bg-white text-slate-900 border border-slate-200 shadow-sm hover:shadow-lg'
-              }`}
+              key={idx}
+              className="fw-coin-fall absolute top-0"
+              style={{
+                left: coin.left,
+                '--dur': coin.dur,
+                '--delay': coin.delay,
+              }}
             >
-              {plan.featured && (
-                <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-sm">
-                  Most Popular
+              <div
+                className="fw-coin-disc flex items-center justify-center font-mono-num font-bold text-[#071A13] shadow-2xl"
+                style={{
+                  width: `${coin.size}px`,
+                  height: `${coin.size}px`,
+                  fontSize: `${Math.round(coin.size * 0.42)}px`,
+                }}
+              >
+                <span className="w-[74%] h-[74%] rounded-full border border-[#071A13]/30 flex items-center justify-center">
+                  {coin.glyph}
                 </span>
-              )}
-
-              <div className="space-y-4">
-                <div>
-                  <h3 className="text-xl font-bold">{plan.name}</h3>
-                  <p className={`text-xs mt-1 ${plan.featured ? 'text-slate-400' : 'text-slate-500'}`}>{plan.desc}</p>
-                </div>
-
-                <div className="flex items-baseline space-x-1">
-                  <span className="text-4xl font-black tracking-tight">{plan.price}</span>
-                  <span className={`text-xs ${plan.featured ? 'text-slate-400' : 'text-slate-500'}`}>{plan.period}</span>
-                </div>
-
-                <div className={`pt-4 border-t ${plan.featured ? 'border-slate-800' : 'border-slate-100'} space-y-3 text-xs`}>
-                  {plan.features.map((feat, i) => (
-                    <div key={i} className="flex items-center space-x-2.5">
-                      <Check className={`w-4 h-4 flex-shrink-0 ${plan.featured ? 'text-cyan-400' : 'text-blue-600'}`} />
-                      <span>{feat}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="pt-8">
-                <Link
-                  to="/login"
-                  className={`w-full py-3 rounded-xl text-xs font-bold transition-all block text-center ${
-                    plan.featured
-                      ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
-                  }`}
-                >
-                  Select {plan.name}
-                </Link>
               </div>
             </div>
           ))}
-        </div>
-      </section>
 
-      {/* ========================================================= */}
-      {/* 5. CINEMATIC DARK FINAL CTA SECTION                       */}
-      {/* ========================================================= */}
-      <section className="relative py-28 px-4 sm:px-6 lg:px-8 bg-[#070913] text-white overflow-hidden">
-        
-        {/* Background Radial Glow Lights & Grid */}
-        <div className="absolute inset-0 bg-tech-grid-dark opacity-20 pointer-events-none" />
-        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[40rem] h-[25rem] bg-blue-600/25 rounded-full blur-[100px] pointer-events-none" />
-        <div className="absolute -bottom-20 right-1/4 w-[25rem] h-[25rem] bg-indigo-500/20 rounded-full blur-[100px] pointer-events-none" />
-
-        <div className="relative z-10 max-w-4xl mx-auto text-center space-y-6">
-          <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-cyan-300 text-xs font-bold">
-            <Terminal className="w-3.5 h-3.5" />
-            <span>Ready for Production Deployment</span>
+          {/* Stationary 3D Hero Anchor Coins (Left & Right) */}
+          <div className="hidden md:flex fw-coin-hover absolute left-[9%] bottom-[18%] z-0">
+            <div className="fw-coin-disc w-20 h-20 flex items-center justify-center font-mono-num text-2xl font-extrabold text-[#071A13]">
+              <span className="w-14 h-14 rounded-full border-2 border-[#071A13]/30 flex items-center justify-center">
+                ₹
+              </span>
+            </div>
           </div>
+          <div
+            className="hidden md:flex fw-coin-hover absolute right-[10%] top-[24%] z-0"
+            style={{ animationDelay: '-2.5s' }}
+          >
+            <div className="fw-coin-disc w-16 h-16 flex items-center justify-center font-mono-num text-xl font-extrabold text-[#071A13]">
+              <span className="w-11 h-11 rounded-full border-2 border-[#071A13]/30 flex items-center justify-center">
+                B
+              </span>
+            </div>
+          </div>
+        </div>
 
-          <h2 className="text-4xl sm:text-6xl font-black tracking-tight text-white leading-tight">
-            Take control of your subscription revenue{' '}
-            <span className="bg-gradient-to-r from-blue-400 via-indigo-300 to-violet-400 bg-clip-text text-transparent">
-              today.
+        {/* Hero Copy */}
+        <div className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-20 text-center bw-fade-up">
+          <span className="fw-badge mb-6">
+            <span className="w-2 h-2 rounded-full bg-[#35B875]" />
+            <span>Subscription Management &amp; Billing Platform</span>
+          </span>
+
+          <h1 className="font-display text-4xl sm:text-6xl lg:text-[68px] font-bold tracking-[-0.03em] leading-[1.04] text-[#F3F5EC]">
+            Your subscriptions.
+            <br />
+            <span className="font-handwriting text-5xl sm:text-7xl lg:text-[84px] font-bold text-[#9BE7B5] tracking-normal inline-block">
+              Under control.
             </span>
-          </h2>
+          </h1>
 
-          <p className="text-base sm:text-lg text-slate-400 max-w-xl mx-auto leading-relaxed">
-            Test the live customer portal, trigger automated dunning retries, and experience transparent proration math firsthand.
+          <p className="mt-6 text-base sm:text-xl text-[#A7B9AD] max-w-2xl mx-auto leading-relaxed font-normal">
+            Manage recurring billing, track payments and understand your subscription revenue — all in one place.
           </p>
 
-          <div className="flex flex-wrap items-center justify-center gap-4 pt-4">
+          <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
             <Link
-              to="/login"
-              className="inline-flex items-center space-x-2 px-8 py-4 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 shadow-xl shadow-blue-600/30 hover:shadow-blue-600/50 hover:scale-105 transition-all"
+              to={isAuthenticated ? homePath : '/register'}
+              className="fw-btn-primary inline-flex items-center gap-2.5 px-7 py-3.5 text-sm sm:text-base"
             >
-              <span>Launch Demo Dashboard</span>
+              <span>{isAuthenticated ? 'Open Workspace' : 'Get Started'}</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
-
             <a
-              href="#pricing"
-              className="inline-flex items-center space-x-2 px-8 py-4 rounded-xl font-bold text-sm text-slate-300 bg-white/5 border border-white/10 backdrop-blur-md hover:bg-white/10 hover:text-white transition-all"
+              href="#features"
+              className="fw-btn-outline inline-flex items-center gap-2 px-7 py-3.5 text-sm sm:text-base"
             >
-              <span>View Pricing Plans</span>
+              <span>Explore Features</span>
             </a>
           </div>
         </div>
       </section>
 
       {/* ========================================================= */}
-      {/* 6. MINIMAL FOOTER                                         */}
+      {/* 2. FINANCIAL OVERVIEW / PRODUCT PREVIEW                   */}
       {/* ========================================================= */}
-      <footer className="bg-[#05060D] text-slate-500 py-12 px-4 sm:px-6 lg:px-8 border-t border-white/5">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-6">
-          
-          {/* Logo & Copyright */}
-          <div className="flex items-center space-x-3">
-            <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center text-white">
-              <CreditCard className="w-4 h-4" />
+      <section className="py-20 lg:py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto obs-reveal">
+        <div className="text-center max-w-2xl mx-auto mb-12">
+          <span className="fw-badge mb-4">Product Overview</span>
+          <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
+            One command surface for recurring revenue
+          </h2>
+          <p className="mt-3 text-base text-[#A7B9AD]">
+            Built around clean separation between Admin governance, Staff billing operations, and Customer self-service.
+          </p>
+        </div>
+
+        <div className="fw-card-elevated p-6 sm:p-8">
+          <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-[rgba(155,231,181,0.12)]">
+            <div className="flex items-center gap-3">
+              <BillWiseLogo size={28} showWordmark={false} />
+              <div>
+                <h3 className="text-base font-semibold text-[#F3F5EC]">
+                  BillWise Billing Command Preview
+                </h3>
+                <p className="text-xs text-[#738A7B]">
+                  Illustrative sample metrics — live account data appears after sign-in
+                </p>
+              </div>
             </div>
-            <span className="text-sm font-bold text-slate-300">BILLWISE</span>
-            <span className="text-xs text-slate-600">© 2026 BillWise SaaS Billing Platform. All rights reserved.</span>
+            <span className="fw-badge font-mono-num text-[11px]">ILLUSTRATIVE DEMO</span>
           </div>
 
-          {/* Links */}
-          <div className="flex items-center space-x-6 text-xs font-semibold text-slate-400">
-            <a href="#features" className="hover:text-white transition-colors">Features</a>
-            <a href="#proration" className="hover:text-white transition-colors">Proration</a>
-            <a href="#dunning" className="hover:text-white transition-colors">Dunning</a>
-            <a href="#pricing" className="hover:text-white transition-colors">Pricing</a>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
+            {[
+              { label: 'Collected Revenue', val: '₹4,82,400', sub: 'Settled across paid invoices' },
+              { label: 'Monthly Recurring (MRR)', val: '₹1,45,000', sub: 'Active recurring run-rate' },
+              { label: 'Outstanding Balance', val: '₹28,900', sub: 'Tracked for collection' },
+              { label: 'Renewal Rate', val: '96.4%', sub: 'Automated cycle retention' },
+            ].map((kpi) => (
+              <div
+                key={kpi.label}
+                className="p-5 rounded-2xl bg-[#0D281C] border border-[rgba(155,231,181,0.12)]"
+              >
+                <span className="text-xs font-medium text-[#A7B9AD] block">{kpi.label}</span>
+                <span className="font-mono-num text-2xl font-bold text-[#9BE7B5] mt-2 block">
+                  {kpi.val}
+                </span>
+                <span className="text-xs text-[#738A7B] mt-1 block">{kpi.sub}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ========================================================= */}
+      {/* 3. KEY FEATURES                                           */}
+      {/* ========================================================= */}
+      <section
+        id="features"
+        className="fw-section-alt py-20 lg:py-24 px-4 sm:px-6 lg:px-8 border-y border-[rgba(155,231,181,0.12)] obs-reveal"
+      >
+        <div className="max-w-7xl mx-auto">
+          <div className="max-w-2xl mb-12">
+            <span className="fw-badge mb-4">Core Capabilities</span>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
+              Everything required to run subscription billing cleanly
+            </h2>
           </div>
 
-          {/* Social Icons */}
-          <div className="flex items-center space-x-4 text-slate-400">
-            <a href="https://github.com" target="_blank" rel="noreferrer" aria-label="GitHub" className="hover:text-white transition-colors">
-              <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
-            </a>
-            <a href="https://twitter.com" target="_blank" rel="noreferrer" aria-label="Twitter" className="hover:text-white transition-colors">
-              <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
-            </a>
-            <a href="https://linkedin.com" target="_blank" rel="noreferrer" aria-label="LinkedIn" className="hover:text-white transition-colors">
-              <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.761-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/></svg>
-            </a>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[
+              {
+                icon: RefreshCw,
+                title: 'Subscription Lifecycle & Proration',
+                desc: 'Create, pause, resume, cancel, and upgrade or downgrade plans mid-cycle with Decimal-exact second-level proration.',
+              },
+              {
+                icon: FileText,
+                title: 'GST-Ready PDF Invoices',
+                desc: 'Generate downloadable PDF invoices containing seller details, customer GSTIN, coupon discounts, and tax breakdowns.',
+              },
+              {
+                icon: Percent,
+                title: 'Taxes, Coupons & Discounts',
+                desc: 'Configure percentage or fixed coupon codes with expiry dates and usage limits alongside configurable GST rates.',
+              },
+              {
+                icon: CreditCard,
+                title: 'Payments, Partial Pay & Refunds',
+                desc: 'Record partial or full payments, simulate success or failure in test mode, and issue staff-controlled refunds.',
+              },
+              {
+                icon: Mail,
+                title: 'Automated Renewals & Emails',
+                desc: 'Celery Beat scanners process due renewals idempotently, retry past-due invoices, and dispatch SMTP notifications.',
+              },
+              {
+                icon: Layers,
+                title: 'Append-Only Ledger & RBAC',
+                desc: 'Every invoice, payment, and refund writes an immutable ledger entry with strict Admin, Staff, and Customer isolation.',
+              },
+            ].map((feat) => {
+              const Icon = feat.icon;
+              return (
+                <article key={feat.title} className="fw-card fw-card-hover p-7 space-y-3.5">
+                  <div className="w-11 h-11 rounded-xl bg-[#123B2A] border border-[rgba(155,231,181,0.2)] text-[#9BE7B5] flex items-center justify-center">
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-lg font-semibold text-[#F3F5EC]">{feat.title}</h3>
+                  <p className="text-sm text-[#A7B9AD] leading-relaxed">{feat.desc}</p>
+                </article>
+              );
+            })}
           </div>
+        </div>
+      </section>
+
+      {/* ========================================================= */}
+      {/* 4. SUBSCRIPTION MANAGEMENT SHOWCASE                       */}
+      {/* ========================================================= */}
+      <section
+        id="subscriptions"
+        className="py-20 lg:py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto obs-reveal"
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6 space-y-5">
+            <span className="fw-badge">Subscription State Machine</span>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
+              Validated state transitions, zero silent corruption
+            </h2>
+            <p className="text-base text-[#A7B9AD] leading-relaxed">
+              Every subscription tracks its active plan snapshot, billing interval, cycle start and end dates, and transition history—so changing a catalog price never corrupts existing subscribers.
+            </p>
+            <ul className="space-y-3 text-sm text-[#F3F5EC]">
+              {[
+                'Monthly & yearly billing intervals with calendar-safe dates',
+                'Customer self-service pause, resume, and cancel flows',
+                'Plan-gated cloud compute quotas enforced automatically',
+              ].map((pt) => (
+                <li key={pt} className="flex items-center gap-2.5">
+                  <span className="w-5 h-5 rounded-full bg-[#123B2A] text-[#9BE7B5] flex items-center justify-center shrink-0">
+                    <Check className="w-3.5 h-3.5" />
+                  </span>
+                  <span>{pt}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="lg:col-span-6">
+            <div className="fw-card-elevated p-6 sm:p-7 space-y-4">
+              <div className="flex items-center justify-between text-xs font-mono-num text-[#738A7B] border-b border-[rgba(155,231,181,0.12)] pb-3">
+                <span>SUBSCRIPTION LIFECYCLE</span>
+                <span className="text-[#9BE7B5]">ACTIVE → RENEWAL</span>
+              </div>
+              {[
+                { state: 'ACTIVE', desc: 'Recurring billing cycle & cloud quotas unlocked', pill: 'bg-[#35B875]/20 text-[#9BE7B5]' },
+                { state: 'PAUSED', desc: 'Billing paused on hold while preserving account history', pill: 'bg-[#E9A23B]/20 text-[#F7C873]' },
+                { state: 'PAST_DUE', desc: 'Dunning retry window active after payment failure', pill: 'bg-[#E9A23B]/20 text-[#F7C873]' },
+                { state: 'CANCELLED', desc: 'Terminated cleanly with archived invoice records', pill: 'bg-[#E45D70]/20 text-[#F49AA6]' },
+              ].map((row) => (
+                <div
+                  key={row.state}
+                  className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-[#0D281C] border border-[rgba(155,231,181,0.1)]"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-[#F3F5EC]">{row.state}</p>
+                    <p className="text-xs text-[#A7B9AD] mt-0.5">{row.desc}</p>
+                  </div>
+                  <span className={`px-2.5 py-1 rounded-full text-[11px] font-mono-num font-semibold shrink-0 ${row.pill}`}>
+                    {row.state}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ========================================================= */}
+      {/* 5. BILLING & PAYMENT MANAGEMENT SHOWCASE                  */}
+      {/* ========================================================= */}
+      <section
+        id="billing"
+        className="fw-section-alt py-20 lg:py-24 px-4 sm:px-6 lg:px-8 border-y border-[rgba(155,231,181,0.12)] obs-reveal"
+      >
+        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6 order-2 lg:order-1">
+            <div className="fw-card-elevated p-6 sm:p-8 space-y-5">
+              <div className="flex items-start justify-between border-b border-[rgba(155,231,181,0.12)] pb-4">
+                <div>
+                  <span className="text-[11px] font-mono-num uppercase text-[#738A7B]">
+                    Sample Tax Invoice
+                  </span>
+                  <h3 className="font-mono-num text-lg font-bold text-[#F3F5EC] mt-0.5">
+                    INV-2026-0042
+                  </h3>
+                </div>
+                <span className="px-3 py-1 rounded-full text-xs font-mono-num font-semibold bg-[#35B875]/20 text-[#9BE7B5]">
+                  PARTIALLY PAID
+                </span>
+              </div>
+
+              <div className="space-y-2.5 text-sm">
+                <div className="flex justify-between text-[#A7B9AD]">
+                  <span>Pro Cloud Plan (Monthly)</span>
+                  <span className="font-mono-num text-[#F3F5EC]">₹2,999.00</span>
+                </div>
+                <div className="flex justify-between text-[#9BE7B5]">
+                  <span>Coupon Discount (SAVE10)</span>
+                  <span className="font-mono-num">-₹299.90</span>
+                </div>
+                <div className="flex justify-between text-[#A7B9AD]">
+                  <span>GST (18%)</span>
+                  <span className="font-mono-num text-[#F3F5EC]">₹485.84</span>
+                </div>
+                <div className="border-t border-[rgba(155,231,181,0.12)] pt-3 flex justify-between font-semibold text-[#F3F5EC]">
+                  <span>Total Invoice Amount</span>
+                  <span className="font-mono-num">₹3,184.94</span>
+                </div>
+                <div className="flex justify-between text-xs text-[#A7B9AD]">
+                  <span>Paid (Simulated Checkout)</span>
+                  <span className="font-mono-num text-[#9BE7B5]">₹1,500.00</span>
+                </div>
+                <div className="flex justify-between text-xs font-semibold text-[#F7C873]">
+                  <span>Outstanding Balance</span>
+                  <span className="font-mono-num">₹1,684.94</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 order-1 lg:order-2 space-y-5">
+            <span className="fw-badge">Invoicing &amp; Checkout</span>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
+              Accurate paise-level invoicing &amp; idempotent payments
+            </h2>
+            <p className="text-base text-[#A7B9AD] leading-relaxed">
+              Every invoice preserves its historical line items, coupon discounts, and tax rate. Staff can issue one-time invoices, record partial payments, and process refunds while duplicate submissions are blocked by idempotency keys.
+            </p>
+            <div className="grid grid-cols-2 gap-4 pt-1">
+              <div className="p-4 rounded-xl bg-[#153D2B] border border-[rgba(155,231,181,0.12)]">
+                <p className="text-sm font-semibold text-[#F3F5EC]">PDF Download</p>
+                <p className="text-xs text-[#A7B9AD] mt-1">In-memory ReportLab tax statement</p>
+              </div>
+              <div className="p-4 rounded-xl bg-[#153D2B] border border-[rgba(155,231,181,0.12)]">
+                <p className="text-sm font-semibold text-[#F3F5EC]">Test Mode Simulator</p>
+                <p className="text-xs text-[#A7B9AD] mt-1">Safe payment &amp; dunning testing</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ========================================================= */}
+      {/* 6. ANALYTICS & LIVE PLAN CATALOG                          */}
+      {/* ========================================================= */}
+      <section className="py-20 lg:py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto obs-reveal">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+          <div>
+            <span className="fw-badge mb-3">Analytics &amp; Live Plans</span>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
+              Transparent plans powered by your live catalog
+            </h2>
+          </div>
+
+          <div className="inline-flex bg-[#0D281C] p-1 rounded-full border border-[rgba(155,231,181,0.16)] w-fit">
+            {['all', 'monthly', 'yearly'].map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => setInterval(opt)}
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold capitalize transition cursor-pointer ${
+                  interval === opt
+                    ? 'bg-[#35B875] text-[#071A13]'
+                    : 'text-[#A7B9AD] hover:text-[#F3F5EC]'
+                }`}
+              >
+                {opt === 'all' ? 'All Plans' : opt}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {plansLoading ? (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="fw-card p-8 h-72 animate-pulse" />
+            ))}
+          </div>
+        ) : plans.length === 0 ? (
+          <div className="fw-card p-10 text-center text-sm text-[#A7B9AD]">
+            No active plans found for this billing interval.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {plans.map((plan) => (
+              <div
+                key={plan.id}
+                className={`fw-card fw-card-hover p-7 flex flex-col justify-between ${
+                  plan.code === 'pro' ? 'border-[#35B875]' : ''
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <h3 className="text-xl font-semibold text-[#F3F5EC]">{plan.name}</h3>
+                    {plan.code === 'pro' && <span className="fw-badge text-[11px]">Popular</span>}
+                  </div>
+                  <p className="text-sm text-[#A7B9AD] min-h-[40px]">
+                    {plan.description || 'Complete subscription billing & cloud quota tier.'}
+                  </p>
+                  <div className="mt-5 pb-5 border-b border-[rgba(155,231,181,0.12)] flex items-baseline gap-1.5">
+                    <span className="font-mono-num text-3xl font-bold text-[#9BE7B5]">
+                      {formatINR(plan.price_minor)}
+                    </span>
+                    <span className="text-xs text-[#738A7B]">/{plan.billing_interval}</span>
+                  </div>
+                  <ul className="mt-5 space-y-2.5 text-sm text-[#F3F5EC]">
+                    {(Array.isArray(plan.features)
+                      ? plan.features
+                      : ['Automated billing', 'PDF tax invoices']
+                    )
+                      .slice(0, 4)
+                      .map((feat, idx) => (
+                        <li key={idx} className="flex items-start gap-2.5">
+                          <Check className="w-4 h-4 text-[#35B875] shrink-0 mt-0.5" />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => navigate(isAuthenticated ? homePath : '/register')}
+                  className="fw-btn-primary mt-7 w-full py-2.5 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>{isAuthenticated ? 'Manage Plan' : `Choose ${plan.name}`}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* ========================================================= */}
+      {/* 7. WHY BILLWISE + ZENTRADE-INSPIRED INTERACTIVE FAQ       */}
+      {/* ========================================================= */}
+      <section
+        id="faq"
+        className="fw-section-alt py-20 lg:py-24 px-4 sm:px-6 lg:px-8 border-t border-[rgba(155,231,181,0.12)] obs-reveal"
+      >
+        <div className="max-w-4xl mx-auto">
+          <div className="text-center mb-10">
+            <span className="fw-badge mb-4">Why BillWise &amp; FAQ</span>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
+              Built for financial accuracy and clear operations
+            </h2>
+            <p className="mt-3 text-sm sm:text-base text-[#A7B9AD]">
+              Search common questions about roles, billing cycles, taxes, and simulated payments.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-10">
+            {[
+              { icon: ShieldCheck, title: 'Customer Isolation', sub: 'Strict role & tenant scoping' },
+              { icon: TrendingUp, title: 'True Revenue Split', sub: 'Collected vs. invoiced totals' },
+              { icon: Users, title: 'Three Dedicated Portals', sub: 'Admin, Staff & Customer' },
+            ].map((w) => {
+              const Icon = w.icon;
+              return (
+                <div key={w.title} className="fw-card p-5 flex items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-xl bg-[#123B2A] text-[#9BE7B5] flex items-center justify-center shrink-0">
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-[#F3F5EC]">{w.title}</p>
+                    <p className="text-xs text-[#A7B9AD]">{w.sub}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Search Bar */}
+          <div className="relative mb-6">
+            <Search className="w-4 h-4 text-[#738A7B] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={faqQuery}
+              onChange={(e) => setFaqQuery(e.target.value)}
+              placeholder="Search questions about subscriptions, GST, or payments..."
+              className="fw-input w-full pl-11 pr-4 py-3.5 text-sm placeholder-[#738A7B]"
+            />
+          </div>
+
+          {/* Accordion */}
+          <div className="space-y-3">
+            {filteredFaqs.length === 0 ? (
+              <div className="fw-card p-6 text-center text-sm text-[#A7B9AD]">
+                No questions match your search.
+              </div>
+            ) : (
+              filteredFaqs.map((item, idx) => {
+                const isOpen = openFaqIndex === idx;
+                return (
+                  <div
+                    key={item.q}
+                    data-open={isOpen}
+                    className="fw-accordion-item fw-card overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setOpenFaqIndex(isOpen ? -1 : idx)}
+                      aria-expanded={isOpen}
+                      className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 cursor-pointer"
+                    >
+                      <span className="text-sm sm:text-base font-medium text-[#F3F5EC]">
+                        {item.q}
+                      </span>
+                      <span
+                        className={`w-8 h-8 rounded-full border border-[rgba(155,231,181,0.2)] flex items-center justify-center text-[#9BE7B5] transition-transform duration-200 shrink-0 ${
+                          isOpen ? 'rotate-180 bg-[#123B2A]' : ''
+                        }`}
+                      >
+                        <ChevronDown className="w-4 h-4" />
+                      </span>
+                    </button>
+                    <div className="fw-accordion-body">
+                      <div className="fw-accordion-inner">
+                        <div className="px-6 pb-5 pt-1 text-sm text-[#A7B9AD] leading-relaxed border-t border-[rgba(155,231,181,0.1)]">
+                          {item.a}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* ========================================================= */}
+      {/* 8. FINAL CTA                                              */}
+      {/* ========================================================= */}
+      <section className="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto obs-reveal">
+        <div className="fw-card-elevated p-10 sm:p-14 text-center">
+          <span className="fw-badge mb-4">Ready to Launch</span>
+          <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
+            Put your recurring billing on solid ground
+          </h2>
+          <p className="mt-3 text-base text-[#A7B9AD] max-w-xl mx-auto">
+            Create an account to explore Customer, Staff, and Admin workflows backed by live PostgreSQL billing records.
+          </p>
+          <div className="mt-8 flex flex-wrap justify-center gap-4">
+            <Link
+              to={isAuthenticated ? homePath : '/register'}
+              className="fw-btn-primary inline-flex items-center gap-2 px-7 py-3.5 text-sm sm:text-base"
+            >
+              <span>{isAuthenticated ? 'Open Workspace' : 'Get Started'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link
+              to="/pricing"
+              className="fw-btn-outline inline-flex items-center gap-2 px-7 py-3.5 text-sm sm:text-base"
+            >
+              <span>View Pricing</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* ========================================================= */}
+      {/* 9. PROFESSIONAL FOOTER                                    */}
+      {/* ========================================================= */}
+      <footer className="border-t border-[rgba(155,231,181,0.12)] bg-[#071A13] py-12 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-6">
+          <BillWiseLogo size={28} variant="dark" />
+          <div className="flex flex-wrap items-center gap-6 text-xs font-medium text-[#A7B9AD]">
+            <a href="#features" className="hover:text-[#9BE7B5] transition">
+              Features
+            </a>
+            <a href="#subscriptions" className="hover:text-[#9BE7B5] transition">
+              Subscriptions
+            </a>
+            <a href="#billing" className="hover:text-[#9BE7B5] transition">
+              Billing
+            </a>
+            <Link to="/pricing" className="hover:text-[#9BE7B5] transition">
+              Pricing
+            </Link>
+            <Link to="/login" className="hover:text-[#9BE7B5] transition">
+              Login
+            </Link>
+            <Link to="/register" className="hover:text-[#9BE7B5] transition">
+              Register
+            </Link>
+          </div>
+          <p className="text-xs text-[#738A7B]">
+            © {new Date().getFullYear()} BillWise. All rights reserved.
+          </p>
         </div>
       </footer>
     </div>
