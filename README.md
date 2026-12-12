@@ -47,6 +47,14 @@ BillWise gives **Administrators**, **Staff**, and **Customers** dedicated role-i
 
 ---
 
+## Visual Preview
+
+<div align="center">
+  <img src="docs/screenshots/admin-dashboard.jpg" alt="BillWise Admin Analytics & Revenue Command Center" width="900" />
+</div>
+
+---
+
 ## Key Features
 
 - **Role-Based Portals:** Dedicated dashboards for **Admin**, **Staff**, and **Customer** with strict JWT role enforcement and customer data isolation.
