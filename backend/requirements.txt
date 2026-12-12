@@ -8,7 +8,7 @@ bcrypt>=4.0
 pyjwt[crypto]>=2.8
 
 # Step 4-6 - database
-sqlalchemy[asyncio]>=2.0.30
+sqlalchemy[asyncio]>=2.0.30,<2.1
 greenlet>=3.0
 asyncpg>=0.29
 alembic>=1.13
@@ -23,3 +23,4 @@ reportlab>=4.0
 # Module 8 / Springboard - Celery & Redis Background Worker
 celery>=5.3
 redis>=5.0
+python-dateutil>=2.9

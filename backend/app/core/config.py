@@ -22,6 +22,20 @@ class Settings(BaseSettings):
     razorpay_webhook_secret: str = "billwise_webhook_secret_key_12345"
     fake_gateway_mode: bool = True
 
+    # Seller / Business Details (for Invoices & PDFs)
+    company_name: str = "BillWise Cloud Technologies"
+    company_gstin: str = "29ABCDE1234F1Z5"
+    company_address: str = "Bengaluru, Karnataka, India"
+    support_email: str = "support@billwise.com"
+
+    # SMTP Email Delivery (leave smtp_host blank in dev to keep mocked mode)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = "noreply@billwise.com"
+    smtp_use_tls: bool = True
+
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
 
