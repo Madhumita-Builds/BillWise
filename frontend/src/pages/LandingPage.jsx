@@ -15,26 +15,15 @@ import {
   Percent,
   RefreshCw,
   Search,
-  Server,
   ShieldCheck,
   TrendingUp,
   Users,
 } from 'lucide-react';
 
 const FALLING_COINS = [
-  { left: '4%', size: 42, dur: '6.8s', delay: '-1.2s', glyph: '₹' },
-  { left: '11%', size: 32, dur: '8.2s', delay: '-4.5s', glyph: 'B' },
-  { left: '18%', size: 50, dur: '7.1s', delay: '-2.8s', glyph: '₹' },
-  { left: '25%', size: 36, dur: '9.0s', delay: '-6.1s', glyph: '₹' },
-  { left: '33%', size: 46, dur: '6.4s', delay: '-0.7s', glyph: 'B' },
-  { left: '41%', size: 30, dur: '7.9s', delay: '-5.2s', glyph: '₹' },
-  { left: '54%', size: 34, dur: '8.4s', delay: '-3.1s', glyph: 'B' },
-  { left: '62%', size: 48, dur: '6.6s', delay: '-4.9s', glyph: '₹' },
-  { left: '70%', size: 38, dur: '7.4s', delay: '-1.9s', glyph: '₹' },
-  { left: '77%', size: 54, dur: '8.8s', delay: '-6.4s', glyph: 'B' },
-  { left: '84%', size: 36, dur: '6.2s', delay: '-2.3s', glyph: '₹' },
-  { left: '91%', size: 46, dur: '7.7s', delay: '-5.6s', glyph: '₹' },
-  { left: '96%', size: 32, dur: '8.1s', delay: '-0.9s', glyph: 'B' },
+  { left: '4%', size: 32, dur: '14s', delay: '-2s', glyph: '₹' },
+  { left: '86%', size: 30, dur: '15s', delay: '-5s', glyph: '₹' },
+  { left: '93%', size: 26, dur: '17s', delay: '-10s', glyph: 'B' },
 ];
 
 const FAQ_ITEMS = [
@@ -60,20 +49,6 @@ const FAQ_ITEMS = [
   },
 ];
 
-const LIGHT_BARS_LEFT = [
-  { h: '420px', w: '68px' },
-  { h: '340px', w: '68px' },
-  { h: '260px', w: '68px' },
-  { h: '185px', w: '68px' },
-];
-
-const LIGHT_BARS_RIGHT = [
-  { h: '185px', w: '68px' },
-  { h: '260px', w: '68px' },
-  { h: '340px', w: '68px' },
-  { h: '420px', w: '68px' },
-];
-
 export default function LandingPage() {
   const { isAuthenticated, user } = useAuth();
   const navigate = useNavigate();
@@ -88,7 +63,6 @@ export default function LandingPage() {
   const homePath =
     user?.role === 'admin' ? '/admin' : user?.role === 'staff' ? '/staff' : '/dashboard';
 
-  // Fetch live active catalog plans
   useEffect(() => {
     let active = true;
     const params = interval !== 'all' ? { interval } : {};
@@ -108,28 +82,6 @@ export default function LandingPage() {
     };
   }, [interval]);
 
-  // Scroll reveal
-  useEffect(() => {
-    const els = document.querySelectorAll('.obs-reveal');
-    if (!('IntersectionObserver' in window)) {
-      els.forEach((el) => el.classList.add('is-visible'));
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('is-visible');
-            io.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.12 }
-    );
-    els.forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, []);
-
   const filteredFaqs = FAQ_ITEMS.filter((item) => {
     const q = faqQuery.trim().toLowerCase();
     if (!q) return true;
@@ -144,51 +96,22 @@ export default function LandingPage() {
     }).format((minor || 0) / 100);
 
   return (
-    <div className="fw-page">
+    <div className="min-h-screen bg-[#F4F3ED] text-[#202923]">
       <Navbar variant="dark" />
 
       {/* ========================================================= */}
-      {/* 1. FULL-SCREEN CINEMATIC FOREST HERO + 3D METALLIC COINS  */}
+      {/* 1. HERITAGE FOREST HERO + AUTHENTIC PRODUCT PREVIEW       */}
       {/* ========================================================= */}
-      <section className="relative min-h-[92vh] flex items-center justify-center overflow-hidden bg-[#071A13] border-b border-[rgba(155,231,181,0.12)]">
-        {/* Stepped Emerald Light Bars (Zentrade/Fundora-inspired) */}
+      <section className="relative overflow-hidden bg-[#142E25] text-[#F4F3ED] border-b border-[#3C5749]">
+        {/* Restrained Secondary Coin Accent (Desktop only) */}
         <div
           aria-hidden="true"
-          className="hidden lg:flex items-start justify-between absolute inset-x-0 top-0 pointer-events-none px-8 opacity-75"
+          className="hidden lg:block hf-coin-stage pointer-events-none absolute inset-0 overflow-hidden"
         >
-          <div className="flex items-start gap-2.5">
-            {LIGHT_BARS_LEFT.map((bar, idx) => (
-              <div
-                key={`l-${idx}`}
-                className="fw-light-bar rounded-b-2xl"
-                style={{ width: bar.w, height: bar.h }}
-              />
-            ))}
-          </div>
-          <div className="flex items-start gap-2.5">
-            {LIGHT_BARS_RIGHT.map((bar, idx) => (
-              <div
-                key={`r-${idx}`}
-                className="fw-light-bar rounded-b-2xl"
-                style={{ width: bar.w, height: bar.h }}
-              />
-            ))}
-          </div>
-        </div>
-
-        {/* Central Forest Emerald Radial Glow */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[780px] h-[520px] rounded-full opacity-60 blur-[130px]"
-          style={{ background: 'radial-gradient(circle, #1D5E41 0%, #071A13 72%)' }}
-        />
-
-        {/* Falling 3D Metallic Coins */}
-        <div aria-hidden="true" className="fw-coin-stage pointer-events-none absolute inset-0 overflow-hidden">
           {FALLING_COINS.map((coin, idx) => (
             <div
               key={idx}
-              className="fw-coin-fall absolute top-0"
+              className="hf-coin-fall absolute top-0"
               style={{
                 left: coin.left,
                 '--dur': coin.dur,
@@ -196,216 +119,231 @@ export default function LandingPage() {
               }}
             >
               <div
-                className="fw-coin-disc flex items-center justify-center font-mono-num font-bold text-[#071A13] shadow-2xl"
+                className="hf-coin-disc flex items-center justify-center font-mono-num font-semibold text-[#142E25]"
                 style={{
                   width: `${coin.size}px`,
                   height: `${coin.size}px`,
                   fontSize: `${Math.round(coin.size * 0.42)}px`,
                 }}
               >
-                <span className="w-[74%] h-[74%] rounded-full border border-[#071A13]/30 flex items-center justify-center">
+                <span className="w-[72%] h-[72%] rounded-full border border-[#142E25]/25 flex items-center justify-center">
                   {coin.glyph}
                 </span>
               </div>
             </div>
           ))}
-
-          {/* Stationary 3D Hero Anchor Coins (Left & Right) */}
-          <div className="hidden md:flex fw-coin-hover absolute left-[9%] bottom-[18%] z-0">
-            <div className="fw-coin-disc w-20 h-20 flex items-center justify-center font-mono-num text-2xl font-extrabold text-[#071A13]">
-              <span className="w-14 h-14 rounded-full border-2 border-[#071A13]/30 flex items-center justify-center">
-                ₹
-              </span>
-            </div>
-          </div>
-          <div
-            className="hidden md:flex fw-coin-hover absolute right-[10%] top-[24%] z-0"
-            style={{ animationDelay: '-2.5s' }}
-          >
-            <div className="fw-coin-disc w-16 h-16 flex items-center justify-center font-mono-num text-xl font-extrabold text-[#071A13]">
-              <span className="w-11 h-11 rounded-full border-2 border-[#071A13]/30 flex items-center justify-center">
-                B
-              </span>
-            </div>
-          </div>
         </div>
 
-        {/* Hero Copy */}
-        <div className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-20 text-center bw-fade-up">
-          <span className="fw-badge mb-6">
-            <span className="w-2 h-2 rounded-full bg-[#35B875]" />
-            <span>Subscription Management &amp; Billing Platform</span>
-          </span>
-
-          <h1 className="font-display text-4xl sm:text-6xl lg:text-[68px] font-bold tracking-[-0.03em] leading-[1.04] text-[#F3F5EC]">
-            Your subscriptions.
-            <br />
-            <span className="font-handwriting text-5xl sm:text-7xl lg:text-[84px] font-bold text-[#9BE7B5] tracking-normal inline-block">
-              Under control.
-            </span>
-          </h1>
-
-          <p className="mt-6 text-base sm:text-xl text-[#A7B9AD] max-w-2xl mx-auto leading-relaxed font-normal">
-            Manage recurring billing, track payments and understand your subscription revenue — all in one place.
-          </p>
-
-          <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
-            <Link
-              to={isAuthenticated ? homePath : '/register'}
-              className="fw-btn-primary inline-flex items-center gap-2.5 px-7 py-3.5 text-sm sm:text-base"
-            >
-              <span>{isAuthenticated ? 'Open Workspace' : 'Get Started'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-            <a
-              href="#features"
-              className="fw-btn-outline inline-flex items-center gap-2 px-7 py-3.5 text-sm sm:text-base"
-            >
-              <span>Explore Features</span>
-            </a>
-          </div>
-        </div>
-      </section>
-
-      {/* ========================================================= */}
-      {/* 2. FINANCIAL OVERVIEW / PRODUCT PREVIEW                   */}
-      {/* ========================================================= */}
-      <section className="py-20 lg:py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto obs-reveal">
-        <div className="text-center max-w-2xl mx-auto mb-12">
-          <span className="fw-badge mb-4">Product Overview</span>
-          <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
-            One command surface for recurring revenue
-          </h2>
-          <p className="mt-3 text-base text-[#A7B9AD]">
-            Built around clean separation between Admin governance, Staff billing operations, and Customer self-service.
-          </p>
-        </div>
-
-        <div className="fw-card-elevated p-6 sm:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-[rgba(155,231,181,0.12)]">
-            <div className="flex items-center gap-3">
-              <BillWiseLogo size={28} showWordmark={false} />
-              <div>
-                <h3 className="text-base font-semibold text-[#F3F5EC]">
-                  BillWise Billing Command Preview
-                </h3>
-                <p className="text-xs text-[#738A7B]">
-                  Illustrative sample metrics — live account data appears after sign-in
-                </p>
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+            {/* Editorial Copy */}
+            <div className="lg:col-span-6 space-y-6 hf-fade-in">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-[#1D392D] border border-[#3C5749] text-xs font-medium text-[#C5D5C8]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#C5D5C8]" />
+                <span>Subscription Management &amp; Automated Billing</span>
               </div>
-            </div>
-            <span className="fw-badge font-mono-num text-[11px]">ILLUSTRATIVE DEMO</span>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
-            {[
-              { label: 'Collected Revenue', val: '₹4,82,400', sub: 'Settled across paid invoices' },
-              { label: 'Monthly Recurring (MRR)', val: '₹1,45,000', sub: 'Active recurring run-rate' },
-              { label: 'Outstanding Balance', val: '₹28,900', sub: 'Tracked for collection' },
-              { label: 'Renewal Rate', val: '96.4%', sub: 'Automated cycle retention' },
-            ].map((kpi) => (
-              <div
-                key={kpi.label}
-                className="p-5 rounded-2xl bg-[#0D281C] border border-[rgba(155,231,181,0.12)]"
-              >
-                <span className="text-xs font-medium text-[#A7B9AD] block">{kpi.label}</span>
-                <span className="font-mono-num text-2xl font-bold text-[#9BE7B5] mt-2 block">
-                  {kpi.val}
+              <h1 className="font-display text-4xl sm:text-5xl lg:text-[60px] font-bold tracking-[-0.025em] leading-[1.06] text-[#F4F3ED]">
+                Your subscriptions.
+                <br />
+                <span className="font-handwriting text-5xl sm:text-6xl lg:text-[74px] font-bold text-[#C5D5C8] tracking-normal inline-block mt-1">
+                  Under control.
                 </span>
-                <span className="text-xs text-[#738A7B] mt-1 block">{kpi.sub}</span>
+              </h1>
+
+              <p className="text-base sm:text-lg text-[#C5D5C8] max-w-xl leading-relaxed">
+                Automate subscription cycles, GST-ready PDF invoicing, payment tracking, and financial ledgers across Customer, Staff, and Admin portals.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <Link
+                  to={isAuthenticated ? homePath : '/register'}
+                  className="hf-btn-dark-primary inline-flex items-center gap-2 px-6 py-3 text-sm sm:text-base"
+                >
+                  <span>{isAuthenticated ? 'Open Workspace' : 'Get Started'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                <a
+                  href="#features"
+                  className="hf-btn-dark-outline inline-flex items-center gap-2 px-6 py-3 text-sm sm:text-base"
+                >
+                  <span>Explore Capabilities</span>
+                </a>
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
+            </div>
 
-      {/* ========================================================= */}
-      {/* 3. KEY FEATURES                                           */}
-      {/* ========================================================= */}
-      <section
-        id="features"
-        className="fw-section-alt py-20 lg:py-24 px-4 sm:px-6 lg:px-8 border-y border-[rgba(155,231,181,0.12)] obs-reveal"
-      >
-        <div className="max-w-7xl mx-auto">
-          <div className="max-w-2xl mb-12">
-            <span className="fw-badge mb-4">Core Capabilities</span>
-            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
-              Everything required to run subscription billing cleanly
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[
-              {
-                icon: RefreshCw,
-                title: 'Subscription Lifecycle & Proration',
-                desc: 'Create, pause, resume, cancel, and upgrade or downgrade plans mid-cycle with Decimal-exact second-level proration.',
-              },
-              {
-                icon: FileText,
-                title: 'GST-Ready PDF Invoices',
-                desc: 'Generate downloadable PDF invoices containing seller details, customer GSTIN, coupon discounts, and tax breakdowns.',
-              },
-              {
-                icon: Percent,
-                title: 'Taxes, Coupons & Discounts',
-                desc: 'Configure percentage or fixed coupon codes with expiry dates and usage limits alongside configurable GST rates.',
-              },
-              {
-                icon: CreditCard,
-                title: 'Payments, Partial Pay & Refunds',
-                desc: 'Record partial or full payments, simulate success or failure in test mode, and issue staff-controlled refunds.',
-              },
-              {
-                icon: Mail,
-                title: 'Automated Renewals & Emails',
-                desc: 'Celery Beat scanners process due renewals idempotently, retry past-due invoices, and dispatch SMTP notifications.',
-              },
-              {
-                icon: Layers,
-                title: 'Append-Only Ledger & RBAC',
-                desc: 'Every invoice, payment, and refund writes an immutable ledger entry with strict Admin, Staff, and Customer isolation.',
-              },
-            ].map((feat) => {
-              const Icon = feat.icon;
-              return (
-                <article key={feat.title} className="fw-card fw-card-hover p-7 space-y-3.5">
-                  <div className="w-11 h-11 rounded-xl bg-[#123B2A] border border-[rgba(155,231,181,0.2)] text-[#9BE7B5] flex items-center justify-center">
-                    <Icon className="w-5 h-5" />
+            {/* Genuine Product Interface Preview */}
+            <div className="lg:col-span-6">
+              <div className="rounded-xl bg-[#F4F3ED] text-[#202923] border border-[#C5D5C8]/40 ring-1 ring-[#C5D5C8]/20 shadow-2xl overflow-hidden">
+                {/* Preview Window Bar */}
+                <div className="bg-[#1D392D] text-[#F4F3ED] px-4 py-2.5 flex items-center justify-between border-b border-[#3C5749]">
+                  <div className="flex items-center gap-2">
+                    <BillWiseLogo size={20} showWordmark={false} variant="dark" />
+                    <span className="text-xs font-semibold tracking-tight">
+                      BillWise Workspace
+                    </span>
                   </div>
-                  <h3 className="text-lg font-semibold text-[#F3F5EC]">{feat.title}</h3>
-                  <p className="text-sm text-[#A7B9AD] leading-relaxed">{feat.desc}</p>
-                </article>
-              );
-            })}
+                  <span className="text-[10px] font-mono-num uppercase tracking-wider px-2 py-0.5 rounded bg-[#294638] text-[#C5D5C8]">
+                    Illustrative Data
+                  </span>
+                </div>
+
+                {/* Preview Body */}
+                <div className="p-5 space-y-4">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="bg-white border border-[#DADFD8] rounded-lg p-3.5">
+                      <span className="text-[11px] font-medium text-[#526157] block">
+                        Active Subscription
+                      </span>
+                      <span className="font-display text-base font-semibold text-[#202923] mt-1 block">
+                        Pro Cloud Plan
+                      </span>
+                      <span className="text-xs text-[#236443] font-medium mt-0.5 block">
+                        ₹2,999 / month · Active
+                      </span>
+                    </div>
+                    <div className="bg-white border border-[#DADFD8] rounded-lg p-3.5">
+                      <span className="text-[11px] font-medium text-[#526157] block">
+                        Outstanding Balance
+                      </span>
+                      <span className="font-display tabular-nums text-base font-semibold text-[#202923] mt-1 block">
+                        ₹1,684.94
+                      </span>
+                      <span className="text-xs text-[#94601E] font-medium mt-0.5 block">
+                        1 partially paid invoice
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Mini Invoice Table Preview */}
+                  <div className="bg-white border border-[#DADFD8] rounded-lg overflow-hidden">
+                    <div className="px-3.5 py-2 bg-[#F8F8F4] border-b border-[#DADFD8] flex justify-between items-center text-[11px] font-semibold uppercase tracking-wider text-[#526157]">
+                      <span>Recent Invoices</span>
+                      <span>Amount</span>
+                    </div>
+                    <div className="divide-y divide-[#DADFD8] text-xs">
+                      <div className="px-3.5 py-2.5 flex items-center justify-between">
+                        <div>
+                          <span className="font-mono-num font-semibold text-[#202923]">
+                            INV-2026-0042
+                          </span>
+                          <span className="ml-2 hf-badge hf-badge-warning">Partial</span>
+                        </div>
+                        <span className="tabular-nums font-semibold text-[#202923]">
+                          ₹3,184.94
+                        </span>
+                      </div>
+                      <div className="px-3.5 py-2.5 flex items-center justify-between">
+                        <div>
+                          <span className="font-mono-num font-semibold text-[#202923]">
+                            INV-2026-0031
+                          </span>
+                          <span className="ml-2 hf-badge hf-badge-success">Paid</span>
+                        </div>
+                        <span className="tabular-nums font-semibold text-[#202923]">
+                          ₹3,538.82
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
       {/* ========================================================= */}
-      {/* 4. SUBSCRIPTION MANAGEMENT SHOWCASE                       */}
+      {/* 2. KEY FEATURES (WARM IVORY WORKSPACE)                    */}
+      {/* ========================================================= */}
+      <section id="features" className="scroll-mt-20 py-16 lg:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        <div className="max-w-2xl mb-10">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[#245B45] block mb-2">
+            Core Capabilities
+          </span>
+          <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#202923]">
+            Built for everyday subscription and billing operations
+          </h2>
+          <p className="mt-3 text-base text-[#526157]">
+            Clean separation between Customer self-service, Staff billing operations, and Admin governance.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[
+            {
+              icon: RefreshCw,
+              title: 'Subscription Lifecycle & Proration',
+              desc: 'Create, pause, resume, cancel, and switch plans mid-cycle with Decimal-exact second-level proration.',
+            },
+            {
+              icon: FileText,
+              title: 'GST-Ready PDF Invoices',
+              desc: 'Downloadable ReportLab PDF invoices with seller details, customer GSTIN, coupon discounts, and tax breakdowns.',
+            },
+            {
+              icon: Percent,
+              title: 'Taxes, Coupons & Discounts',
+              desc: 'Configure percentage or fixed coupon codes with expiry dates and usage limits alongside GST rates.',
+            },
+            {
+              icon: CreditCard,
+              title: 'Payments, Partial Pay & Refunds',
+              desc: 'Record partial or full payments, simulate outcomes in test mode, and issue staff-controlled refunds.',
+            },
+            {
+              icon: Mail,
+              title: 'Automated Renewals & Emails',
+              desc: 'Celery Beat scanners process due renewals idempotently, retry past-due invoices, and log SMTP emails.',
+            },
+            {
+              icon: Layers,
+              title: 'Append-Only Ledger & RBAC',
+              desc: 'Every invoice, payment, and refund writes an immutable ledger entry with Admin, Staff, and Customer isolation.',
+            },
+          ].map((feat) => {
+            const Icon = feat.icon;
+            return (
+              <article key={feat.title} className="hf-card p-6 space-y-3">
+                <div className="w-9 h-9 rounded-md bg-[#E3EBE2] border border-[#C4CEC5] text-[#245B45] flex items-center justify-center">
+                  <Icon className="w-4 h-4" />
+                </div>
+                <h3 className="font-display text-base font-semibold text-[#202923]">
+                  {feat.title}
+                </h3>
+                <p className="text-sm text-[#526157] leading-relaxed">{feat.desc}</p>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* ========================================================= */}
+      {/* 3. SUBSCRIPTION LIFECYCLE (ALTERNATE WARM SURFACE)        */}
       {/* ========================================================= */}
       <section
         id="subscriptions"
-        className="py-20 lg:py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto obs-reveal"
+        className="scroll-mt-20 bg-[#F8F8F4] border-y border-[#DADFD8] py-16 lg:py-20 px-4 sm:px-6 lg:px-8"
       >
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 space-y-5">
-            <span className="fw-badge">Subscription State Machine</span>
-            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[#245B45] block">
+              Subscription State Machine
+            </span>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#202923]">
               Validated state transitions, zero silent corruption
             </h2>
-            <p className="text-base text-[#A7B9AD] leading-relaxed">
-              Every subscription tracks its active plan snapshot, billing interval, cycle start and end dates, and transition history—so changing a catalog price never corrupts existing subscribers.
+            <p className="text-base text-[#526157] leading-relaxed">
+              Every subscription tracks its active plan snapshot, billing interval, cycle start and end dates, and transition history—so catalog price updates never alter existing contracts.
             </p>
-            <ul className="space-y-3 text-sm text-[#F3F5EC]">
+            <ul className="space-y-2.5 text-sm text-[#202923]">
               {[
                 'Monthly & yearly billing intervals with calendar-safe dates',
                 'Customer self-service pause, resume, and cancel flows',
                 'Plan-gated cloud compute quotas enforced automatically',
               ].map((pt) => (
                 <li key={pt} className="flex items-center gap-2.5">
-                  <span className="w-5 h-5 rounded-full bg-[#123B2A] text-[#9BE7B5] flex items-center justify-center shrink-0">
+                  <span className="w-5 h-5 rounded-full bg-[#E6F2E9] text-[#236443] flex items-center justify-center shrink-0">
                     <Check className="w-3.5 h-3.5" />
                   </span>
                   <span>{pt}</span>
@@ -415,26 +353,42 @@ export default function LandingPage() {
           </div>
 
           <div className="lg:col-span-6">
-            <div className="fw-card-elevated p-6 sm:p-7 space-y-4">
-              <div className="flex items-center justify-between text-xs font-mono-num text-[#738A7B] border-b border-[rgba(155,231,181,0.12)] pb-3">
-                <span>SUBSCRIPTION LIFECYCLE</span>
-                <span className="text-[#9BE7B5]">ACTIVE → RENEWAL</span>
+            <div className="hf-card p-6 space-y-3">
+              <div className="flex items-center justify-between text-xs font-mono-num text-[#68736B] border-b border-[#DADFD8] pb-3">
+                <span>SUPPORTED STATES</span>
+                <span className="text-[#245B45] font-semibold">ACTIVE → RENEWAL</span>
               </div>
               {[
-                { state: 'ACTIVE', desc: 'Recurring billing cycle & cloud quotas unlocked', pill: 'bg-[#35B875]/20 text-[#9BE7B5]' },
-                { state: 'PAUSED', desc: 'Billing paused on hold while preserving account history', pill: 'bg-[#E9A23B]/20 text-[#F7C873]' },
-                { state: 'PAST_DUE', desc: 'Dunning retry window active after payment failure', pill: 'bg-[#E9A23B]/20 text-[#F7C873]' },
-                { state: 'CANCELLED', desc: 'Terminated cleanly with archived invoice records', pill: 'bg-[#E45D70]/20 text-[#F49AA6]' },
+                {
+                  state: 'ACTIVE',
+                  desc: 'Recurring billing cycle & cloud compute quotas unlocked',
+                  badge: 'hf-badge-success',
+                },
+                {
+                  state: 'PAUSED',
+                  desc: 'Billing paused on hold while preserving account history',
+                  badge: 'hf-badge-warning',
+                },
+                {
+                  state: 'PAST_DUE',
+                  desc: 'Dunning retry window active after payment failure',
+                  badge: 'hf-badge-warning',
+                },
+                {
+                  state: 'CANCELLED',
+                  desc: 'Terminated cleanly with archived invoice records',
+                  badge: 'hf-badge-error',
+                },
               ].map((row) => (
                 <div
                   key={row.state}
-                  className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-[#0D281C] border border-[rgba(155,231,181,0.1)]"
+                  className="flex items-center justify-between gap-4 p-3.5 rounded-md bg-[#F8F8F4] border border-[#DADFD8]"
                 >
                   <div>
-                    <p className="text-sm font-semibold text-[#F3F5EC]">{row.state}</p>
-                    <p className="text-xs text-[#A7B9AD] mt-0.5">{row.desc}</p>
+                    <p className="text-sm font-semibold text-[#202923]">{row.state}</p>
+                    <p className="text-xs text-[#526157] mt-0.5">{row.desc}</p>
                   </div>
-                  <span className={`px-2.5 py-1 rounded-full text-[11px] font-mono-num font-semibold shrink-0 ${row.pill}`}>
+                  <span className={`hf-badge font-mono-num shrink-0 ${row.badge}`}>
                     {row.state}
                   </span>
                 </div>
@@ -445,74 +399,73 @@ export default function LandingPage() {
       </section>
 
       {/* ========================================================= */}
-      {/* 5. BILLING & PAYMENT MANAGEMENT SHOWCASE                  */}
+      {/* 4. BILLING & INVOICING SHOWCASE                           */}
       {/* ========================================================= */}
-      <section
-        id="billing"
-        className="fw-section-alt py-20 lg:py-24 px-4 sm:px-6 lg:px-8 border-y border-[rgba(155,231,181,0.12)] obs-reveal"
-      >
-        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+      <section id="billing" className="scroll-mt-20 py-16 lg:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 order-2 lg:order-1">
-            <div className="fw-card-elevated p-6 sm:p-8 space-y-5">
-              <div className="flex items-start justify-between border-b border-[rgba(155,231,181,0.12)] pb-4">
+            <div className="hf-card p-6 sm:p-7 space-y-5">
+              <div className="flex items-start justify-between border-b border-[#DADFD8] pb-4">
                 <div>
-                  <span className="text-[11px] font-mono-num uppercase text-[#738A7B]">
+                  <span className="text-[11px] font-mono-num uppercase text-[#68736B]">
                     Sample Tax Invoice
                   </span>
-                  <h3 className="font-mono-num text-lg font-bold text-[#F3F5EC] mt-0.5">
+                  <h3 className="font-mono-num text-lg font-bold text-[#202923] mt-0.5">
                     INV-2026-0042
                   </h3>
                 </div>
-                <span className="px-3 py-1 rounded-full text-xs font-mono-num font-semibold bg-[#35B875]/20 text-[#9BE7B5]">
-                  PARTIALLY PAID
-                </span>
+                <span className="hf-badge hf-badge-warning font-mono-num">PARTIALLY PAID</span>
               </div>
 
               <div className="space-y-2.5 text-sm">
-                <div className="flex justify-between text-[#A7B9AD]">
+                <div className="flex justify-between text-[#526157]">
                   <span>Pro Cloud Plan (Monthly)</span>
-                  <span className="font-mono-num text-[#F3F5EC]">₹2,999.00</span>
+                  <span className="tabular-nums font-medium text-[#202923]">₹2,999.00</span>
                 </div>
-                <div className="flex justify-between text-[#9BE7B5]">
+                <div className="flex justify-between text-[#236443]">
                   <span>Coupon Discount (SAVE10)</span>
-                  <span className="font-mono-num">-₹299.90</span>
+                  <span className="tabular-nums font-medium">-₹299.90</span>
                 </div>
-                <div className="flex justify-between text-[#A7B9AD]">
+                <div className="flex justify-between text-[#526157]">
                   <span>GST (18%)</span>
-                  <span className="font-mono-num text-[#F3F5EC]">₹485.84</span>
+                  <span className="tabular-nums font-medium text-[#202923]">₹485.84</span>
                 </div>
-                <div className="border-t border-[rgba(155,231,181,0.12)] pt-3 flex justify-between font-semibold text-[#F3F5EC]">
+                <div className="border-t border-[#DADFD8] pt-3 flex justify-between font-semibold text-[#202923]">
                   <span>Total Invoice Amount</span>
-                  <span className="font-mono-num">₹3,184.94</span>
+                  <span className="tabular-nums">₹3,184.94</span>
                 </div>
-                <div className="flex justify-between text-xs text-[#A7B9AD]">
+                <div className="flex justify-between text-xs text-[#526157]">
                   <span>Paid (Simulated Checkout)</span>
-                  <span className="font-mono-num text-[#9BE7B5]">₹1,500.00</span>
+                  <span className="tabular-nums font-medium text-[#236443]">₹1,500.00</span>
                 </div>
-                <div className="flex justify-between text-xs font-semibold text-[#F7C873]">
+                <div className="flex justify-between text-xs font-semibold text-[#94601E]">
                   <span>Outstanding Balance</span>
-                  <span className="font-mono-num">₹1,684.94</span>
+                  <span className="tabular-nums">₹1,684.94</span>
                 </div>
               </div>
             </div>
           </div>
 
           <div className="lg:col-span-6 order-1 lg:order-2 space-y-5">
-            <span className="fw-badge">Invoicing &amp; Checkout</span>
-            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[#245B45] block">
+              Invoicing &amp; Checkout
+            </span>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#202923]">
               Accurate paise-level invoicing &amp; idempotent payments
             </h2>
-            <p className="text-base text-[#A7B9AD] leading-relaxed">
+            <p className="text-base text-[#526157] leading-relaxed">
               Every invoice preserves its historical line items, coupon discounts, and tax rate. Staff can issue one-time invoices, record partial payments, and process refunds while duplicate submissions are blocked by idempotency keys.
             </p>
-            <div className="grid grid-cols-2 gap-4 pt-1">
-              <div className="p-4 rounded-xl bg-[#153D2B] border border-[rgba(155,231,181,0.12)]">
-                <p className="text-sm font-semibold text-[#F3F5EC]">PDF Download</p>
-                <p className="text-xs text-[#A7B9AD] mt-1">In-memory ReportLab tax statement</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+              <div className="hf-card-subtle p-4">
+                <p className="text-sm font-semibold text-[#202923]">PDF Download</p>
+                <p className="text-xs text-[#526157] mt-1">In-memory ReportLab tax statement</p>
               </div>
-              <div className="p-4 rounded-xl bg-[#153D2B] border border-[rgba(155,231,181,0.12)]">
-                <p className="text-sm font-semibold text-[#F3F5EC]">Test Mode Simulator</p>
-                <p className="text-xs text-[#A7B9AD] mt-1">Safe payment &amp; dunning testing</p>
+              <div className="hf-card-subtle p-4">
+                <p className="text-sm font-semibold text-[#202923]">Test Mode Simulator</p>
+                <p className="text-xs text-[#526157] mt-1">
+                  Simulated payment &amp; dunning testing (no real bank charge)
+                </p>
               </div>
             </div>
           </div>
@@ -520,116 +473,123 @@ export default function LandingPage() {
       </section>
 
       {/* ========================================================= */}
-      {/* 6. ANALYTICS & LIVE PLAN CATALOG                          */}
+      {/* 5. LIVE PLAN CATALOG                                      */}
       {/* ========================================================= */}
-      <section className="py-20 lg:py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto obs-reveal">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
-          <div>
-            <span className="fw-badge mb-3">Analytics &amp; Live Plans</span>
-            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
-              Transparent plans powered by your live catalog
-            </h2>
-          </div>
+      <section className="bg-[#F8F8F4] border-y border-[#DADFD8] py-16 lg:py-20 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+            <div>
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#245B45] block mb-2">
+                Live Plan Catalog
+              </span>
+              <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#202923]">
+                Transparent plans from your active catalog
+              </h2>
+            </div>
 
-          <div className="inline-flex bg-[#0D281C] p-1 rounded-full border border-[rgba(155,231,181,0.16)] w-fit">
-            {['all', 'monthly', 'yearly'].map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                onClick={() => setInterval(opt)}
-                className={`px-4 py-1.5 rounded-full text-xs font-semibold capitalize transition cursor-pointer ${
-                  interval === opt
-                    ? 'bg-[#35B875] text-[#071A13]'
-                    : 'text-[#A7B9AD] hover:text-[#F3F5EC]'
-                }`}
-              >
-                {opt === 'all' ? 'All Plans' : opt}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {plansLoading ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="fw-card p-8 h-72 animate-pulse" />
-            ))}
-          </div>
-        ) : plans.length === 0 ? (
-          <div className="fw-card p-10 text-center text-sm text-[#A7B9AD]">
-            No active plans found for this billing interval.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {plans.map((plan) => (
-              <div
-                key={plan.id}
-                className={`fw-card fw-card-hover p-7 flex flex-col justify-between ${
-                  plan.code === 'pro' ? 'border-[#35B875]' : ''
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <h3 className="text-xl font-semibold text-[#F3F5EC]">{plan.name}</h3>
-                    {plan.code === 'pro' && <span className="fw-badge text-[11px]">Popular</span>}
-                  </div>
-                  <p className="text-sm text-[#A7B9AD] min-h-[40px]">
-                    {plan.description || 'Complete subscription billing & cloud quota tier.'}
-                  </p>
-                  <div className="mt-5 pb-5 border-b border-[rgba(155,231,181,0.12)] flex items-baseline gap-1.5">
-                    <span className="font-mono-num text-3xl font-bold text-[#9BE7B5]">
-                      {formatINR(plan.price_minor)}
-                    </span>
-                    <span className="text-xs text-[#738A7B]">/{plan.billing_interval}</span>
-                  </div>
-                  <ul className="mt-5 space-y-2.5 text-sm text-[#F3F5EC]">
-                    {(Array.isArray(plan.features)
-                      ? plan.features
-                      : ['Automated billing', 'PDF tax invoices']
-                    )
-                      .slice(0, 4)
-                      .map((feat, idx) => (
-                        <li key={idx} className="flex items-start gap-2.5">
-                          <Check className="w-4 h-4 text-[#35B875] shrink-0 mt-0.5" />
-                          <span>{feat}</span>
-                        </li>
-                      ))}
-                  </ul>
-                </div>
-
+            <div className="inline-flex bg-[#EDF0EB] p-1 rounded-md border border-[#DADFD8] w-fit">
+              {['all', 'monthly', 'yearly'].map((opt) => (
                 <button
+                  key={opt}
                   type="button"
-                  onClick={() => navigate(isAuthenticated ? homePath : '/register')}
-                  className="fw-btn-primary mt-7 w-full py-2.5 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer"
+                  onClick={() => setInterval(opt)}
+                  className={`px-3.5 py-1.5 rounded text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                    interval === opt
+                      ? 'bg-[#245B45] text-white'
+                      : 'text-[#526157] hover:text-[#202923]'
+                  }`}
                 >
-                  <span>{isAuthenticated ? 'Manage Plan' : `Choose ${plan.name}`}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  {opt === 'all' ? 'All Plans' : opt}
                 </button>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        )}
+
+          {plansLoading ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="hf-card p-6 h-72 animate-pulse" />
+              ))}
+            </div>
+          ) : plans.length === 0 ? (
+            <div className="hf-card p-10 text-center text-sm text-[#526157]">
+              No active plans found for this billing interval.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {plans.map((plan) => (
+                <div
+                  key={plan.id}
+                  className={`hf-card p-6 flex flex-col justify-between ${
+                    plan.code === 'pro' ? 'hf-card-featured' : ''
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <h3 className="font-display text-lg font-semibold text-[#202923]">
+                        {plan.name}
+                      </h3>
+                      {plan.code === 'pro' && (
+                        <span className="hf-badge hf-badge-success">Recommended</span>
+                      )}
+                    </div>
+                    <p className="text-sm text-[#526157] min-h-[40px]">
+                      {plan.description || 'Complete subscription billing & cloud quota tier.'}
+                    </p>
+                    <div className="mt-5 pb-5 border-b border-[#DADFD8] flex items-baseline gap-1.5">
+                      <span className="font-display tabular-nums text-3xl font-semibold text-[#142E25]">
+                        {formatINR(plan.price_minor)}
+                      </span>
+                      <span className="text-xs text-[#68736B]">/{plan.billing_interval}</span>
+                    </div>
+                    <ul className="mt-5 space-y-2.5 text-sm text-[#202923]">
+                      {(Array.isArray(plan.features)
+                        ? plan.features
+                        : ['Automated billing', 'PDF tax invoices']
+                      )
+                        .slice(0, 4)
+                        .map((feat, idx) => (
+                          <li key={idx} className="flex items-start gap-2.5">
+                            <Check className="w-4 h-4 text-[#236443] shrink-0 mt-0.5" />
+                            <span>{feat}</span>
+                          </li>
+                        ))}
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate(isAuthenticated ? homePath : '/register')}
+                    className="hf-btn-primary mt-6 w-full py-2.5 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <span>{isAuthenticated ? 'Manage Plan' : `Choose ${plan.name}`}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </section>
 
       {/* ========================================================= */}
-      {/* 7. WHY BILLWISE + ZENTRADE-INSPIRED INTERACTIVE FAQ       */}
+      {/* 6. WHY BILLWISE + FAQ ACCORDION                           */}
       {/* ========================================================= */}
-      <section
-        id="faq"
-        className="fw-section-alt py-20 lg:py-24 px-4 sm:px-6 lg:px-8 border-t border-[rgba(155,231,181,0.12)] obs-reveal"
-      >
+      <section id="faq" className="scroll-mt-20 py-16 lg:py-20 px-4 sm:px-6 lg:px-8">
         <div className="max-w-4xl mx-auto">
           <div className="text-center mb-10">
-            <span className="fw-badge mb-4">Why BillWise &amp; FAQ</span>
-            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[#245B45] block mb-2">
+              Frequently Asked Questions
+            </span>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#202923]">
               Built for financial accuracy and clear operations
             </h2>
-            <p className="mt-3 text-sm sm:text-base text-[#A7B9AD]">
+            <p className="mt-2.5 text-sm sm:text-base text-[#526157]">
               Search common questions about roles, billing cycles, taxes, and simulated payments.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-10">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
             {[
               { icon: ShieldCheck, title: 'Customer Isolation', sub: 'Strict role & tenant scoping' },
               { icon: TrendingUp, title: 'True Revenue Split', sub: 'Collected vs. invoiced totals' },
@@ -637,13 +597,13 @@ export default function LandingPage() {
             ].map((w) => {
               const Icon = w.icon;
               return (
-                <div key={w.title} className="fw-card p-5 flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-xl bg-[#123B2A] text-[#9BE7B5] flex items-center justify-center shrink-0">
-                    <Icon className="w-5 h-5" />
+                <div key={w.title} className="hf-card p-4 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-md bg-[#E3EBE2] text-[#245B45] flex items-center justify-center shrink-0">
+                    <Icon className="w-4 h-4" />
                   </div>
                   <div>
-                    <p className="text-sm font-semibold text-[#F3F5EC]">{w.title}</p>
-                    <p className="text-xs text-[#A7B9AD]">{w.sub}</p>
+                    <p className="text-sm font-semibold text-[#202923]">{w.title}</p>
+                    <p className="text-xs text-[#526157]">{w.sub}</p>
                   </div>
                 </div>
               );
@@ -651,21 +611,22 @@ export default function LandingPage() {
           </div>
 
           {/* Search Bar */}
-          <div className="relative mb-6">
-            <Search className="w-4 h-4 text-[#738A7B] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative mb-5">
+            <Search className="w-4 h-4 text-[#68736B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={faqQuery}
               onChange={(e) => setFaqQuery(e.target.value)}
               placeholder="Search questions about subscriptions, GST, or payments..."
-              className="fw-input w-full pl-11 pr-4 py-3.5 text-sm placeholder-[#738A7B]"
+              aria-label="Search FAQ"
+              className="hf-input w-full pl-10 pr-4 py-2.5 text-sm"
             />
           </div>
 
-          {/* Accordion */}
-          <div className="space-y-3">
+          {/* Compact Accordion */}
+          <div className="space-y-2.5">
             {filteredFaqs.length === 0 ? (
-              <div className="fw-card p-6 text-center text-sm text-[#A7B9AD]">
+              <div className="hf-card p-6 text-center text-sm text-[#526157]">
                 No questions match your search.
               </div>
             ) : (
@@ -675,28 +636,24 @@ export default function LandingPage() {
                   <div
                     key={item.q}
                     data-open={isOpen}
-                    className="fw-accordion-item fw-card overflow-hidden"
+                    className="hf-accordion-item hf-card overflow-hidden"
                   >
                     <button
                       type="button"
                       onClick={() => setOpenFaqIndex(isOpen ? -1 : idx)}
                       aria-expanded={isOpen}
-                      className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 cursor-pointer"
+                      className="w-full px-5 py-3.5 text-left flex items-center justify-between gap-4 cursor-pointer hover:bg-[#F8F8F4] transition-colors"
                     >
-                      <span className="text-sm sm:text-base font-medium text-[#F3F5EC]">
-                        {item.q}
-                      </span>
-                      <span
-                        className={`w-8 h-8 rounded-full border border-[rgba(155,231,181,0.2)] flex items-center justify-center text-[#9BE7B5] transition-transform duration-200 shrink-0 ${
-                          isOpen ? 'rotate-180 bg-[#123B2A]' : ''
+                      <span className="text-sm font-semibold text-[#202923]">{item.q}</span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[#526157] transition-transform duration-200 shrink-0 ${
+                          isOpen ? 'rotate-180' : ''
                         }`}
-                      >
-                        <ChevronDown className="w-4 h-4" />
-                      </span>
+                      />
                     </button>
-                    <div className="fw-accordion-body">
-                      <div className="fw-accordion-inner">
-                        <div className="px-6 pb-5 pt-1 text-sm text-[#A7B9AD] leading-relaxed border-t border-[rgba(155,231,181,0.1)]">
+                    <div className="hf-accordion-body">
+                      <div className="hf-accordion-inner">
+                        <div className="px-5 pb-4 pt-2 text-sm text-[#526157] leading-relaxed border-t border-[#DADFD8]">
                           {item.a}
                         </div>
                       </div>
@@ -710,28 +667,27 @@ export default function LandingPage() {
       </section>
 
       {/* ========================================================= */}
-      {/* 8. FINAL CTA                                              */}
+      {/* 7. DARK FOREST CTA & FOOTER                               */}
       {/* ========================================================= */}
-      <section className="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto obs-reveal">
-        <div className="fw-card-elevated p-10 sm:p-14 text-center">
-          <span className="fw-badge mb-4">Ready to Launch</span>
-          <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F3F5EC]">
+      <section className="bg-[#142E25] text-[#F4F3ED] py-16 px-4 sm:px-6 lg:px-8 border-t border-[#3C5749]">
+        <div className="max-w-4xl mx-auto text-center space-y-5">
+          <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
             Put your recurring billing on solid ground
           </h2>
-          <p className="mt-3 text-base text-[#A7B9AD] max-w-xl mx-auto">
+          <p className="text-base text-[#C5D5C8] max-w-xl mx-auto">
             Create an account to explore Customer, Staff, and Admin workflows backed by live PostgreSQL billing records.
           </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-4">
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
             <Link
               to={isAuthenticated ? homePath : '/register'}
-              className="fw-btn-primary inline-flex items-center gap-2 px-7 py-3.5 text-sm sm:text-base"
+              className="hf-btn-dark-primary inline-flex items-center gap-2 px-6 py-3 text-sm"
             >
               <span>{isAuthenticated ? 'Open Workspace' : 'Get Started'}</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
               to="/pricing"
-              className="fw-btn-outline inline-flex items-center gap-2 px-7 py-3.5 text-sm sm:text-base"
+              className="hf-btn-dark-outline inline-flex items-center gap-2 px-6 py-3 text-sm"
             >
               <span>View Pricing</span>
             </Link>
@@ -739,33 +695,30 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ========================================================= */}
-      {/* 9. PROFESSIONAL FOOTER                                    */}
-      {/* ========================================================= */}
-      <footer className="border-t border-[rgba(155,231,181,0.12)] bg-[#071A13] py-12 px-4 sm:px-6 lg:px-8">
+      <footer className="border-t border-[#3C5749] bg-[#142E25] text-[#C5D5C8] py-10 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-6">
-          <BillWiseLogo size={28} variant="dark" />
-          <div className="flex flex-wrap items-center gap-6 text-xs font-medium text-[#A7B9AD]">
-            <a href="#features" className="hover:text-[#9BE7B5] transition">
+          <BillWiseLogo size={26} variant="dark" />
+          <div className="flex flex-wrap items-center gap-6 text-xs font-medium">
+            <a href="#features" className="hover:text-[#F4F3ED] transition-colors">
               Features
             </a>
-            <a href="#subscriptions" className="hover:text-[#9BE7B5] transition">
-              Subscriptions
+            <a href="#subscriptions" className="hover:text-[#F4F3ED] transition-colors">
+              Lifecycle
             </a>
-            <a href="#billing" className="hover:text-[#9BE7B5] transition">
+            <a href="#billing" className="hover:text-[#F4F3ED] transition-colors">
               Billing
             </a>
-            <Link to="/pricing" className="hover:text-[#9BE7B5] transition">
+            <Link to="/pricing" className="hover:text-[#F4F3ED] transition-colors">
               Pricing
             </Link>
-            <Link to="/login" className="hover:text-[#9BE7B5] transition">
-              Login
+            <Link to="/login" className="hover:text-[#F4F3ED] transition-colors">
+              Sign in
             </Link>
-            <Link to="/register" className="hover:text-[#9BE7B5] transition">
+            <Link to="/register" className="hover:text-[#F4F3ED] transition-colors">
               Register
             </Link>
           </div>
-          <p className="text-xs text-[#738A7B]">
+          <p className="text-xs text-[#A4B9AC]">
             © {new Date().getFullYear()} BillWise. All rights reserved.
           </p>
         </div>
