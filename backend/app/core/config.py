@@ -75,21 +75,23 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
-        if self.app_env.lower() == "production" and not self.fake_gateway_mode:
+        if self.app_env.lower() == "production":
             insecure_jwt = (
                 "billwise-dev-super-secret-key",
                 "changeme",
+                "dev-secret",
+                "ci-test-",
             )
             if len(self.jwt_secret_key) < 32 or any(p in self.jwt_secret_key for p in insecure_jwt):
                 raise ValueError("Production requires a strong JWT_SECRET_KEY (min 32 chars, non-default).")
-            if (
+            if "billwise:billwise@localhost" in self.database_url:
+                raise ValueError("Production requires a non-default DATABASE_URL.")
+            if not self.fake_gateway_mode and (
                 "placeholder" in self.razorpay_key_id
                 or "placeholder" in self.razorpay_key_secret
                 or self.razorpay_webhook_secret == "billwise_webhook_secret_key_12345"
             ):
                 raise ValueError("Production live gateway mode requires real Razorpay credentials and webhook secret.")
-            if "billwise:billwise@localhost" in self.database_url:
-                raise ValueError("Production requires a non-default DATABASE_URL.")
         return self
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")

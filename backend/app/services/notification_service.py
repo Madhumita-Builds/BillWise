@@ -45,8 +45,13 @@ class NotificationService:
         event_type: str,
         details: dict | None = None,
     ) -> Notification:
+        # In public demo mode, never dispatch external SMTP to arbitrary recipients
+        allow_smtp = bool(settings.smtp_host) and (
+            not settings.demo_mode
+            or settings.smtp_host in ("mailpit", "localhost", "127.0.0.1")
+        )
         initial_status = (
-            NotificationStatus.PENDING if settings.smtp_host else NotificationStatus.MOCKED
+            NotificationStatus.PENDING if allow_smtp else NotificationStatus.MOCKED
         )
         notification = Notification(
             recipient_email=recipient_email,
@@ -59,18 +64,19 @@ class NotificationService:
         await self.session.flush()
 
         # Best-effort Celery enqueue; never fail the billing transaction if Redis is down
-        try:
-            from app.jobs.tasks import send_billing_notification_task
+        if allow_smtp:
+            try:
+                from app.jobs.tasks import send_billing_notification_task
 
-            send_billing_notification_task.delay(
-                recipient_email=recipient_email,
-                subject=subject,
-                event_type=event_type,
-                details=details or {},
-                notification_id=str(notification.id),
-            )
-        except Exception:
-            pass
+                send_billing_notification_task.delay(
+                    recipient_email=recipient_email,
+                    subject=subject,
+                    event_type=event_type,
+                    details=details or {},
+                    notification_id=str(notification.id),
+                )
+            except Exception:
+                pass
 
         return notification
 

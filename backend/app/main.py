@@ -21,10 +21,15 @@ from app.api.webhooks import router as webhooks_router
 
 logger = logging.getLogger("billwise.api")
 
+_is_production = settings.app_env.lower() == "production"
+
 app = FastAPI(
     title="BillWise API",
     version="1.0.0",
     description="Subscription & Billing Management Platform",
+    docs_url=None if _is_production else "/docs",
+    redoc_url=None if _is_production else "/redoc",
+    openapi_url=None if _is_production else "/openapi.json",
 )
 
 cors_origins_list = [
