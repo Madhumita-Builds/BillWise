@@ -256,6 +256,16 @@ class SubscriptionService:
                     reference_id=f"invoice:{invoice.id}",
                     description=f"Proration invoice {invoice.number} ({old_plan.name} -> {new_plan.name})",
                 )
+            elif calc.net_amount_due_minor < 0:
+                await self.ledger.record(
+                    customer_id=subscription.customer_id,
+                    invoice_id=invoice.id,
+                    entry_type=LedgerEntryType.PRORATION_CREDIT,
+                    amount_minor=calc.net_amount_due_minor,
+                    currency=new_plan.currency,
+                    reference_id=f"invoice:{invoice.id}",
+                    description=f"Downgrade proration credit on {invoice.number} ({old_plan.name} -> {new_plan.name})",
+                )
 
         subscription.plan_id = new_plan.id
         subscription.plan = new_plan

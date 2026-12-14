@@ -47,6 +47,13 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
         )
+    if user.password_changed_at is not None:
+        token_iat = payload.get("iat")
+        if token_iat is None or float(token_iat) < user.password_changed_at.timestamp():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session invalidated after password change. Please sign in again.",
+            )
     return user
 
 

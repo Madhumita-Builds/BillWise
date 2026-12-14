@@ -1,8 +1,11 @@
+import csv
+import io
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -158,6 +161,37 @@ async def list_all_invoices(
     return [_serialize_invoice(inv) for inv in invoices]
 
 
+@router.get("/export.csv", dependencies=[Depends(require_staff_or_admin)])
+async def export_invoices_csv(
+    limit: int = Query(default=500, ge=1, le=2000),
+    session: AsyncSession = Depends(get_db),
+):
+    stmt = select(Invoice).order_by(Invoice.created_at.desc()).limit(limit)
+    invoices = (await session.execute(stmt)).scalars().all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["number", "customer_id", "status", "currency", "total_minor", "paid_minor", "outstanding_minor", "issued_at", "due_at", "paid_at"])
+    for inv in invoices:
+        writer.writerow([
+            inv.number,
+            str(inv.customer_id),
+            inv.status.value,
+            inv.currency,
+            inv.total_minor,
+            inv.paid_minor,
+            inv.outstanding_minor,
+            inv.issued_at.isoformat() if inv.issued_at else "",
+            inv.due_at.isoformat() if inv.due_at else "",
+            inv.paid_at.isoformat() if inv.paid_at else "",
+        ])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="billwise-invoices.csv"'},
+    )
+
+
 @router.get("/me")
 async def get_my_invoices(
     session: AsyncSession = Depends(get_db),
@@ -176,6 +210,37 @@ async def get_my_invoices(
     )
     invoices = (await session.execute(stmt)).scalars().all()
     return [_serialize_invoice(inv) for inv in invoices]
+
+
+@router.get("/export.csv", dependencies=[Depends(require_staff_or_admin)])
+async def export_invoices_csv(
+    limit: int = Query(default=500, ge=1, le=2000),
+    session: AsyncSession = Depends(get_db),
+):
+    stmt = select(Invoice).order_by(Invoice.created_at.desc()).limit(limit)
+    invoices = (await session.execute(stmt)).scalars().all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["number", "customer_id", "status", "currency", "total_minor", "paid_minor", "outstanding_minor", "issued_at", "due_at", "paid_at"])
+    for inv in invoices:
+        writer.writerow([
+            inv.number,
+            str(inv.customer_id),
+            inv.status.value,
+            inv.currency,
+            inv.total_minor,
+            inv.paid_minor,
+            inv.outstanding_minor,
+            inv.issued_at.isoformat() if inv.issued_at else "",
+            inv.due_at.isoformat() if inv.due_at else "",
+            inv.paid_at.isoformat() if inv.paid_at else "",
+        ])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="billwise-invoices.csv"'},
+    )
 
 
 @router.post("/one-time", status_code=status.HTTP_201_CREATED)
@@ -294,6 +359,11 @@ async def create_payment_order(
     current_user: User = Depends(get_current_user),
 ):
     """Initiates checkout by creating a payment order with the gateway."""
+    if settings.demo_mode and not settings.fake_gateway_mode:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Live payment gateway orders are disabled in demo mode.",
+        )
     await _authorize_invoice(invoice_id, session, current_user)
     service = PaymentService(session)
     try:

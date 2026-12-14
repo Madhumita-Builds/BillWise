@@ -1,5 +1,5 @@
 from pathlib import Path
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
@@ -12,7 +12,10 @@ class Settings(BaseSettings):
     app_env: str = "development"
 
     # JWT Configuration
-    jwt_secret_key: str = "billwise-dev-super-secret-key-change-in-production-min32chars"
+    jwt_secret_key: str = Field(
+        default="billwise-dev-super-secret-key-change-in-production-min32chars",
+        validation_alias=AliasChoices("JWT_SECRET_KEY", "SECRET_KEY"),
+    )
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
@@ -22,6 +25,12 @@ class Settings(BaseSettings):
     razorpay_key_secret: str = "rzp_test_secret_placeholder"
     razorpay_webhook_secret: str = "billwise_webhook_secret_key_12345"
     fake_gateway_mode: bool = True
+    demo_mode: bool = False
+    demo_emails: str = "customer@billwise.com,staff@billwise.com,admin@billwise.com"
+
+    @property
+    def demo_email_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.demo_emails.split(",") if e.strip()}
 
     # Seller / Business Details (for Invoices & PDFs)
     company_name: str = "BillWise Cloud Technologies"
@@ -63,6 +72,25 @@ class Settings(BaseSettings):
                         params.append((k, val))
                 v = urlunparse(parsed._replace(query=urlencode(params)))
         return v
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> "Settings":
+        if self.app_env.lower() == "production" and not self.fake_gateway_mode:
+            insecure_jwt = (
+                "billwise-dev-super-secret-key",
+                "changeme",
+            )
+            if len(self.jwt_secret_key) < 32 or any(p in self.jwt_secret_key for p in insecure_jwt):
+                raise ValueError("Production requires a strong JWT_SECRET_KEY (min 32 chars, non-default).")
+            if (
+                "placeholder" in self.razorpay_key_id
+                or "placeholder" in self.razorpay_key_secret
+                or self.razorpay_webhook_secret == "billwise_webhook_secret_key_12345"
+            ):
+                raise ValueError("Production live gateway mode requires real Razorpay credentials and webhook secret.")
+            if "billwise:billwise@localhost" in self.database_url:
+                raise ValueError("Production requires a non-default DATABASE_URL.")
+        return self
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 

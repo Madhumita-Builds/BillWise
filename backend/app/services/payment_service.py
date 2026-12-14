@@ -1,4 +1,5 @@
 import json
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -6,8 +7,10 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.database import SessionLocal
 from app.core.payment_gateway import get_payment_gateway
-from app.models import Payment, Refund
+from app.models import Invoice, Payment, Refund
 from app.models.enums import (
     InvoiceStatus,
     LedgerEntryType,
@@ -23,6 +26,8 @@ from app.services.ledger_service import LedgerService
 from app.services.notification_service import NotificationService
 from app.services.subscription_state_machine import can_transition
 
+logger = logging.getLogger(__name__)
+
 
 class WebhookSignatureVerificationError(Exception):
     pass
@@ -37,6 +42,130 @@ class PaymentService:
         self.ledger = LedgerService(session)
         self.notifications = NotificationService(session)
         self.gateway = get_payment_gateway()
+
+    async def _lock_invoice(self, invoice_id: uuid.UUID) -> Invoice | None:
+        """Acquire a row-level lock on an invoice (consistent lock order: Invoice -> Payment)."""
+        stmt = select(Invoice).where(Invoice.id == invoice_id).with_for_update()
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def _lock_payment(self, payment_id: uuid.UUID) -> Payment | None:
+        """Acquire a row-level lock on a payment after locking its parent invoice."""
+        stmt = select(Payment).where(Payment.id == payment_id).with_for_update()
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def _dispatch_post_commit_notification(
+        self,
+        *,
+        customer_id: uuid.UUID,
+        subject: str,
+        event_type: str,
+        details: dict,
+    ) -> None:
+        """Dispatch notification in an isolated session after financial commit succeeds."""
+        try:
+            async with SessionLocal() as notif_session:
+                await NotificationService(notif_session).notify_customer(
+                    customer_id=customer_id,
+                    subject=subject,
+                    event_type=event_type,
+                    details=details,
+                )
+                await notif_session.commit()
+        except Exception as exc:
+            logger.warning("Post-commit notification failed (%s): %s", event_type, exc)
+
+    async def apply_payment_settlement(
+        self,
+        *,
+        invoice: Invoice,
+        amount_minor: int,
+        outcome: str,
+        ledger_reference_id: str,
+        ledger_description: str,
+        failure_reason: str | None = None,
+        actor_user_id: uuid.UUID | None = None,
+        transition_past_due_on_failure: bool = False,
+        allow_excess: bool = False,
+        now: datetime | None = None,
+    ) -> None:
+        """Centralized atomic settlement for invoice payments (success or failure).
+
+        Updates invoice paid_minor/status/paid_at, writes the append-only ledger entry
+        for the exact captured amount, and transitions subscription status when applicable.
+        """
+        ts = now or datetime.now(timezone.utc)
+        if outcome == "succeeded":
+            outstanding = invoice.outstanding_minor
+            if not allow_excess and amount_minor > outstanding:
+                raise ValueError(
+                    f"Overpayment rejected: requested {amount_minor}, outstanding {outstanding}"
+                )
+
+            applied_minor = min(amount_minor, outstanding)
+            excess_minor = max(0, amount_minor - applied_minor)
+
+            invoice.paid_minor = invoice.paid_minor + applied_minor
+            if invoice.paid_minor >= invoice.total_minor:
+                invoice.status = InvoiceStatus.PAID
+                invoice.paid_at = invoice.paid_at or ts
+                await self._activate_subscription_if_needed(invoice, actor_user_id)
+            else:
+                invoice.status = InvoiceStatus.PARTIALLY_PAID
+
+            await self.ledger.record(
+                customer_id=invoice.customer_id,
+                invoice_id=invoice.id,
+                entry_type=LedgerEntryType.PAYMENT_SUCCESS,
+                amount_minor=amount_minor,
+                currency=invoice.currency,
+                reference_id=ledger_reference_id,
+                description=ledger_description,
+            )
+
+            if excess_minor > 0:
+                self.session.add(
+                    AuditLog(
+                        actor_user_id=actor_user_id,
+                        action="payment.overpayment_captured",
+                        entity_type="invoice",
+                        entity_id=str(invoice.id),
+                        details={
+                            "invoice_number": invoice.number,
+                            "captured_minor": amount_minor,
+                            "applied_minor": applied_minor,
+                            "excess_minor": excess_minor,
+                            "reference_id": ledger_reference_id,
+                        },
+                    )
+                )
+        else:
+            await self.ledger.record(
+                customer_id=invoice.customer_id,
+                invoice_id=invoice.id,
+                entry_type=LedgerEntryType.PAYMENT_FAILURE,
+                amount_minor=amount_minor,
+                currency=invoice.currency,
+                reference_id=ledger_reference_id,
+                description=failure_reason or ledger_description,
+            )
+            if transition_past_due_on_failure and invoice.subscription_id:
+                subscription = await self.subscriptions.get(invoice.subscription_id)
+                if subscription and subscription.status == SubscriptionStatus.ACTIVE:
+                    if can_transition(subscription.status, SubscriptionStatus.PAST_DUE):
+                        subscription.status = SubscriptionStatus.PAST_DUE
+                        self.session.add(
+                            AuditLog(
+                                actor_user_id=actor_user_id,
+                                action="dunning.entered_past_due",
+                                entity_type="subscription",
+                                entity_id=str(subscription.id),
+                                details={
+                                    "invoice_id": str(invoice.id),
+                                    "invoice_number": invoice.number,
+                                    "failure_reason": failure_reason or "Payment failed",
+                                },
+                            )
+                        )
 
     async def create_payment_order_for_invoice(self, invoice_id: uuid.UUID) -> Payment:
         """Register an order with the payment gateway and persist a PENDING payment record."""
@@ -63,7 +192,7 @@ class PaymentService:
             invoice_id=invoice.id,
             amount_minor=payable_minor,
             currency=invoice.currency,
-            gateway="razorpay",
+            gateway="fake" if settings.fake_gateway_mode else "razorpay",
             gateway_order_id=order_data["id"],
             status=PaymentStatus.PENDING,
         )
@@ -82,14 +211,14 @@ class PaymentService:
         failure_reason: str | None = None,
         actor_user_id: uuid.UUID | None = None,
     ) -> Payment:
-        """Record a full or partial payment with idempotency and ledger integration."""
+        """Record a full or partial payment with row locking, idempotency, and ledger integration."""
         if idempotency_key:
             existing_stmt = select(Payment).where(Payment.idempotency_key == idempotency_key)
             existing = (await self.session.execute(existing_stmt)).scalar_one_or_none()
             if existing is not None:
                 return existing
 
-        invoice = await self.invoices.get_by_id(invoice_id)
+        invoice = await self._lock_invoice(invoice_id)
         if not invoice:
             raise LookupError(f"Invoice {invoice_id} not found")
         if invoice.status in (InvoiceStatus.PAID, InvoiceStatus.VOID, InvoiceStatus.DRAFT):
@@ -104,7 +233,6 @@ class PaymentService:
                     f"Overpayment rejected: requested {amount_minor}, outstanding {outstanding}"
                 )
 
-        now = datetime.now(timezone.utc)
         is_success = outcome == "succeeded"
         payment = Payment(
             invoice_id=invoice.id,
@@ -128,34 +256,15 @@ class PaymentService:
                     return existing
             raise
 
-        if is_success:
-            invoice.paid_minor += amount_minor
-            if invoice.paid_minor >= invoice.total_minor:
-                invoice.status = InvoiceStatus.PAID
-                invoice.paid_at = now
-                await self._activate_subscription_if_needed(invoice, actor_user_id)
-            else:
-                invoice.status = InvoiceStatus.PARTIALLY_PAID
-
-            await self.ledger.record(
-                customer_id=invoice.customer_id,
-                invoice_id=invoice.id,
-                entry_type=LedgerEntryType.PAYMENT_SUCCESS,
-                amount_minor=amount_minor,
-                currency=invoice.currency,
-                reference_id=f"payment:{payment.id}",
-                description=f"Payment received for {invoice.number} via {gateway}",
-            )
-        else:
-            await self.ledger.record(
-                customer_id=invoice.customer_id,
-                invoice_id=invoice.id,
-                entry_type=LedgerEntryType.PAYMENT_FAILURE,
-                amount_minor=amount_minor,
-                currency=invoice.currency,
-                reference_id=f"payment:{payment.id}",
-                description=payment.failure_reason or "Payment failed",
-            )
+        await self.apply_payment_settlement(
+            invoice=invoice,
+            amount_minor=amount_minor,
+            outcome=outcome,
+            ledger_reference_id=f"payment:{payment.id}",
+            ledger_description=f"Payment received for {invoice.number} via {gateway}",
+            failure_reason=payment.failure_reason,
+            actor_user_id=actor_user_id,
+        )
 
         self.session.add(
             AuditLog(
@@ -171,7 +280,9 @@ class PaymentService:
                 },
             )
         )
-        await self.notifications.notify_customer(
+        await self.session.commit()
+
+        await self._dispatch_post_commit_notification(
             customer_id=invoice.customer_id,
             subject=f"Payment {'Received' if is_success else 'Failed'} - {invoice.number}",
             event_type="payment.succeeded" if is_success else "payment.failed",
@@ -181,7 +292,6 @@ class PaymentService:
                 "failure_reason": payment.failure_reason,
             },
         )
-        await self.session.commit()
         return payment
 
     async def create_refund(
@@ -192,8 +302,13 @@ class PaymentService:
         reason: str | None = None,
         actor_user_id: uuid.UUID | None = None,
     ) -> Refund:
-        """Issue a full or partial refund against a succeeded payment."""
-        payment = await self.session.get(Payment, payment_id)
+        """Issue a full or partial refund against a succeeded payment (lock order: Invoice -> Payment)."""
+        payment_lookup = await self.session.get(Payment, payment_id)
+        if not payment_lookup:
+            raise LookupError(f"Payment {payment_id} not found")
+
+        invoice = await self._lock_invoice(payment_lookup.invoice_id)
+        payment = await self._lock_payment(payment_id)
         if not payment:
             raise LookupError(f"Payment {payment_id} not found")
         if payment.status not in (PaymentStatus.SUCCEEDED, PaymentStatus.REFUNDED):
@@ -225,7 +340,6 @@ class PaymentService:
         if already_refunded + amount_minor >= payment.amount_minor:
             payment.status = PaymentStatus.REFUNDED
 
-        invoice = await self.invoices.get_by_id(payment.invoice_id)
         if invoice:
             invoice.paid_minor = max(0, invoice.paid_minor - amount_minor)
             if invoice.paid_minor == 0:
@@ -258,7 +372,7 @@ class PaymentService:
         return refund
 
     async def _activate_subscription_if_needed(
-        self, invoice, actor_user_id: uuid.UUID | None = None
+        self, invoice: Invoice, actor_user_id: uuid.UUID | None = None
     ) -> None:
         if not invoice.subscription_id:
             return
@@ -286,7 +400,7 @@ class PaymentService:
                 )
 
     async def process_webhook_event(self, raw_body: bytes, signature: str) -> dict:
-        """Securely handle Razorpay webhook events with HMAC-SHA256, idempotency, and ledger."""
+        """Securely handle Razorpay webhook events with HMAC-SHA256, row locking, and idempotency."""
         if not self.gateway.verify_webhook_signature(raw_body, signature):
             raise WebhookSignatureVerificationError("Invalid webhook signature")
 
@@ -294,81 +408,113 @@ class PaymentService:
         event_id = event_data.get("id") or f"evt_{uuid.uuid4().hex[:12]}"
         event_name = event_data.get("event")
 
-        stmt = select(IdempotencyKey).where(IdempotencyKey.key == event_id)
-        result = await self.session.execute(stmt)
-        if result.scalar_one_or_none():
+        existing_evt = (
+            await self.session.execute(select(IdempotencyKey).where(IdempotencyKey.key == event_id))
+        ).scalar_one_or_none()
+        if existing_evt:
             return {"status": "ignored", "reason": "duplicate_event", "event_id": event_id}
+
+        notif_payload: dict | None = None
 
         if event_name == "payment.captured":
             payload_entity = event_data["payload"]["payment"]["entity"]
             order_id = payload_entity.get("order_id")
             gateway_payment_id = payload_entity.get("id")
+            provider_amount = payload_entity.get("amount")
+            provider_currency = payload_entity.get("currency")
 
-            payment = await self.payments.get_by_gateway_order_id(order_id)
-            if payment and payment.status != PaymentStatus.SUCCEEDED:
-                payment.status = PaymentStatus.SUCCEEDED
-                payment.gateway_payment_id = gateway_payment_id
+            lookup = await self.payments.get_by_gateway_order_id(order_id)
+            if lookup:
+                invoice = await self._lock_invoice(lookup.invoice_id)
+                payment = await self._lock_payment(lookup.id)
+                if invoice and payment:
+                    # Reject late/duplicate captures for already-settled payment
+                    if payment.status in (PaymentStatus.SUCCEEDED, PaymentStatus.REFUNDED):
+                        return {
+                            "status": "ignored",
+                            "reason": "payment_already_settled",
+                            "event_id": event_id,
+                        }
+                    if gateway_payment_id:
+                        dup_pay = (
+                            await self.session.execute(
+                                select(Payment).where(
+                                    Payment.gateway_payment_id == gateway_payment_id,
+                                    Payment.id != payment.id,
+                                )
+                            )
+                        ).scalar_one_or_none()
+                        if dup_pay is not None:
+                            return {
+                                "status": "ignored",
+                                "reason": "duplicate_gateway_payment",
+                                "event_id": event_id,
+                            }
 
-                invoice = await self.invoices.get_by_id(payment.invoice_id)
-                if invoice:
-                    now = datetime.now(timezone.utc)
-                    invoice.paid_minor = min(invoice.total_minor, invoice.paid_minor + payment.amount_minor)
-                    if invoice.paid_minor >= invoice.total_minor:
-                        invoice.status = InvoiceStatus.PAID
-                        invoice.paid_at = now
-                        await self._activate_subscription_if_needed(invoice)
-                    else:
-                        invoice.status = InvoiceStatus.PARTIALLY_PAID
+                    if provider_currency and provider_currency.upper() != invoice.currency.upper():
+                        raise ValueError(
+                            f"Currency mismatch: expected {invoice.currency}, got {provider_currency}"
+                        )
 
-                    await self.ledger.record(
-                        customer_id=invoice.customer_id,
-                        invoice_id=invoice.id,
-                        entry_type=LedgerEntryType.PAYMENT_SUCCESS,
-                        amount_minor=payment.amount_minor,
-                        currency=payment.currency,
-                        reference_id=f"webhook:{event_id}",
-                        description=f"Webhook payment captured for {invoice.number}",
+                    captured_minor = (
+                        int(provider_amount) if provider_amount is not None else payment.amount_minor
                     )
+                    payment.amount_minor = captured_minor
+                    payment.status = PaymentStatus.SUCCEEDED
+                    payment.gateway_payment_id = gateway_payment_id
+
+                    await self.apply_payment_settlement(
+                        invoice=invoice,
+                        amount_minor=captured_minor,
+                        outcome="succeeded",
+                        ledger_reference_id=f"webhook:{event_id}",
+                        ledger_description=f"Webhook payment captured for {invoice.number}",
+                        allow_excess=True,
+                    )
+                    notif_payload = {
+                        "customer_id": invoice.customer_id,
+                        "subject": f"Payment Confirmed - {invoice.number}",
+                        "event_type": "payment.succeeded",
+                        "details": {"invoice_number": invoice.number, "amount_minor": captured_minor},
+                    }
 
         elif event_name == "payment.failed":
             payload_entity = event_data["payload"]["payment"]["entity"]
             order_id = payload_entity.get("order_id")
             error_desc = payload_entity.get("error_description", "Payment declined")
 
-            payment = await self.payments.get_by_gateway_order_id(order_id)
-            if payment:
-                payment.status = PaymentStatus.FAILED
-                payment.failure_reason = error_desc
-
-                invoice = await self.invoices.get_by_id(payment.invoice_id)
-                if invoice:
-                    await self.ledger.record(
-                        customer_id=invoice.customer_id,
-                        invoice_id=invoice.id,
-                        entry_type=LedgerEntryType.PAYMENT_FAILURE,
-                        amount_minor=payment.amount_minor,
-                        currency=payment.currency,
-                        reference_id=f"webhook:{event_id}",
-                        description=error_desc,
-                    )
-                    if invoice.subscription_id:
-                        subscription = await self.subscriptions.get(invoice.subscription_id)
-                        if subscription and subscription.status == SubscriptionStatus.ACTIVE:
-                            if can_transition(subscription.status, SubscriptionStatus.PAST_DUE):
-                                subscription.status = SubscriptionStatus.PAST_DUE
-                                self.session.add(
-                                    AuditLog(
-                                        action="dunning.entered_past_due",
-                                        entity_type="subscription",
-                                        entity_id=str(subscription.id),
-                                        details={
-                                            "invoice_id": str(invoice.id),
-                                            "invoice_number": invoice.number,
-                                            "failure_reason": error_desc,
-                                            "attempt": payment.attempt_number,
-                                        },
-                                    )
-                                )
+            lookup = await self.payments.get_by_gateway_order_id(order_id)
+            if lookup:
+                invoice = await self._lock_invoice(lookup.invoice_id)
+                payment = await self._lock_payment(lookup.id)
+                if payment and payment.status in (
+                    PaymentStatus.SUCCEEDED,
+                    PaymentStatus.REFUNDED,
+                ):
+                    return {
+                        "status": "ignored",
+                        "reason": "payment_already_settled",
+                        "event_id": event_id,
+                    }
+                if invoice and payment:
+                    payment.status = PaymentStatus.FAILED
+                    payment.failure_reason = error_desc
+                    if invoice.status != InvoiceStatus.PAID:
+                        await self.apply_payment_settlement(
+                            invoice=invoice,
+                            amount_minor=payment.amount_minor,
+                            outcome="failed",
+                            ledger_reference_id=f"webhook:{event_id}",
+                            ledger_description=error_desc,
+                            failure_reason=error_desc,
+                            transition_past_due_on_failure=True,
+                        )
+                        notif_payload = {
+                            "customer_id": invoice.customer_id,
+                            "subject": f"Payment Failed - {invoice.number}",
+                            "event_type": "payment.failed",
+                            "details": {"invoice_number": invoice.number, "failure_reason": error_desc},
+                        }
 
         self.session.add(
             IdempotencyKey(
@@ -379,7 +525,15 @@ class PaymentService:
                 response_body={"processed": True, "event": event_name},
             )
         )
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except IntegrityError:
+            await self.session.rollback()
+            return {"status": "ignored", "reason": "duplicate_event", "event_id": event_id}
+
+        if notif_payload:
+            await self._dispatch_post_commit_notification(**notif_payload)
+
         return {"status": "processed", "event_id": event_id, "event_name": event_name}
 
     async def simulate_invoice_payment(
@@ -391,17 +545,12 @@ class PaymentService:
         """Simulate a payment outcome ('succeeded' or 'failed') for an invoice."""
         if outcome not in ("succeeded", "failed"):
             raise ValueError("outcome must be 'succeeded' or 'failed'")
+        if not settings.fake_gateway_mode:
+            raise ValueError("Payment simulation is disabled when fake_gateway_mode is false.")
 
-        invoice = await self.invoices.get_by_id(invoice_id)
+        invoice = await self._lock_invoice(invoice_id)
         if not invoice:
             raise LookupError(f"Invoice {invoice_id} not found")
-
-        subscription = (
-            await self.subscriptions.get(invoice.subscription_id)
-            if invoice.subscription_id
-            else None
-        )
-        now = datetime.now(timezone.utc)
 
         if outcome == "succeeded":
             if invoice.status == InvoiceStatus.PAID:
@@ -419,36 +568,30 @@ class PaymentService:
             )
             await self.payments.add(payment)
 
-            invoice.paid_minor = invoice.total_minor
-            invoice.status = InvoiceStatus.PAID
-            invoice.paid_at = now
-
-            await self.ledger.record(
-                customer_id=invoice.customer_id,
-                invoice_id=invoice.id,
-                entry_type=LedgerEntryType.PAYMENT_SUCCESS,
+            await self.apply_payment_settlement(
+                invoice=invoice,
                 amount_minor=payable,
-                currency=invoice.currency,
-                reference_id=f"sim:{payment.id}",
-                description=f"Simulated payment succeeded for {invoice.number}",
+                outcome="succeeded",
+                ledger_reference_id=f"sim:{payment.id}",
+                ledger_description=f"Simulated payment succeeded for {invoice.number}",
+                actor_user_id=actor_user_id,
             )
-
-            await self._activate_subscription_if_needed(invoice, actor_user_id)
-            await self.notifications.notify_customer(
+            await self.session.commit()
+            await self._dispatch_post_commit_notification(
                 customer_id=invoice.customer_id,
                 subject=f"Payment Confirmed - {invoice.number}",
                 event_type="payment.succeeded",
-                details={"invoice_number": invoice.number, "amount_minor": payable},
+                details={"invoice_number": invoice.number, "amount_minor": payable, "simulated": True},
             )
-            await self.session.commit()
             return "Payment simulation succeeded! Invoice marked as PAID, subscription ACTIVE."
 
         if invoice.status == InvoiceStatus.PAID:
             raise ValueError("Cannot simulate payment failure on an already PAID invoice.")
 
+        payable = invoice.outstanding_minor or invoice.total_minor
         payment = Payment(
             invoice_id=invoice.id,
-            amount_minor=invoice.outstanding_minor or invoice.total_minor,
+            amount_minor=payable,
             currency=invoice.currency,
             gateway="fake",
             gateway_order_id=f"order_sim_fail_{uuid.uuid4().hex[:10]}",
@@ -457,39 +600,21 @@ class PaymentService:
         )
         await self.payments.add(payment)
 
-        await self.ledger.record(
-            customer_id=invoice.customer_id,
-            invoice_id=invoice.id,
-            entry_type=LedgerEntryType.PAYMENT_FAILURE,
-            amount_minor=payment.amount_minor,
-            currency=invoice.currency,
-            reference_id=f"sim_fail:{payment.id}",
-            description="Simulated card decline",
+        await self.apply_payment_settlement(
+            invoice=invoice,
+            amount_minor=payable,
+            outcome="failed",
+            ledger_reference_id=f"sim_fail:{payment.id}",
+            ledger_description="Simulated card decline",
+            failure_reason="Simulated card decline",
+            actor_user_id=actor_user_id,
+            transition_past_due_on_failure=True,
         )
-
-        if subscription and subscription.status == SubscriptionStatus.ACTIVE:
-            if can_transition(subscription.status, SubscriptionStatus.PAST_DUE):
-                subscription.status = SubscriptionStatus.PAST_DUE
-                self.session.add(
-                    AuditLog(
-                        actor_user_id=actor_user_id,
-                        action="dunning.entered_past_due",
-                        entity_type="subscription",
-                        entity_id=str(subscription.id),
-                        details={
-                            "invoice_id": str(invoice.id),
-                            "invoice_number": invoice.number,
-                            "failure_reason": "Simulated card decline",
-                            "simulated": True,
-                        },
-                    )
-                )
-
-        await self.notifications.notify_customer(
+        await self.session.commit()
+        await self._dispatch_post_commit_notification(
             customer_id=invoice.customer_id,
             subject=f"Payment Failed - {invoice.number}",
             event_type="payment.failed",
-            details={"invoice_number": invoice.number, "failure_reason": "Simulated card decline"},
+            details={"invoice_number": invoice.number, "failure_reason": "Simulated card decline", "simulated": True},
         )
-        await self.session.commit()
         return "Payment simulation failed! Subscription transitioned to PAST_DUE (Dunning Grace Period active)."

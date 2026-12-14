@@ -8,15 +8,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import require_admin, require_staff_or_admin
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import hash_password
 from app.jobs.dunning import process_dunning_retries
 from app.jobs.renewals import mark_overdue_invoices, process_due_renewals
-from app.models import Customer, Invoice, Payment, Plan, Subscription, User
+from app.models import Customer, Invoice, Payment, Plan, Refund, Subscription, User
 from app.models.enums import (
     BillingInterval,
     InvoiceStatus,
     PaymentStatus,
+    RefundStatus,
     SubscriptionStatus,
     UserRole,
 )
@@ -84,13 +86,21 @@ async def _compute_metrics(session: AsyncSession) -> dict:
         )
     ).scalar() or 0
 
-    collected_rev = (
+    gross_collected_rev = (
         await session.execute(
             select(func.coalesce(func.sum(Payment.amount_minor), 0)).where(
-                Payment.status == PaymentStatus.SUCCEEDED
+                Payment.status.in_([PaymentStatus.SUCCEEDED, PaymentStatus.REFUNDED])
             )
         )
     ).scalar() or 0
+    refunded_rev = (
+        await session.execute(
+            select(func.coalesce(func.sum(Refund.amount_minor), 0)).where(
+                Refund.status == RefundStatus.SUCCEEDED
+            )
+        )
+    ).scalar() or 0
+    net_collected_rev = max(0, gross_collected_rev - refunded_rev)
     invoiced_rev = (
         await session.execute(
             select(func.coalesce(func.sum(Invoice.total_minor), 0)).where(
@@ -125,7 +135,10 @@ async def _compute_metrics(session: AsyncSession) -> dict:
         "overdue_invoices": overdue_invoices,
         "failed_payments": failed_payments,
         "total_customers": total_customers,
-        "total_revenue_minor": collected_rev,
+        "gross_collected_minor": gross_collected_rev,
+        "refunded_minor": refunded_rev,
+        "net_collected_minor": net_collected_rev,
+        "total_revenue_minor": net_collected_rev,
         "invoiced_revenue_minor": invoiced_rev,
         "outstanding_minor": max(0, outstanding_rev),
     }
@@ -297,6 +310,32 @@ async def update_staff_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     updates = data.model_dump(exclude_unset=True)
+
+    if settings.demo_mode and user.email.lower() in settings.demo_email_set:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Shared demo accounts cannot be disabled or modified in demo mode.",
+        )
+
+    is_disabling_or_demoting_admin = user.role == UserRole.ADMIN and (
+        updates.get("is_active") is False
+        or (updates.get("role") is not None and updates.get("role") != UserRole.ADMIN)
+    )
+    if is_disabling_or_demoting_admin:
+        active_admin_count = (
+            await session.execute(
+                select(func.count(User.id)).where(
+                    User.role == UserRole.ADMIN,
+                    User.is_active.is_(True),
+                )
+            )
+        ).scalar() or 0
+        if active_admin_count <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot disable or demote the last active administrator.",
+            )
+
     for k, v in updates.items():
         setattr(user, k, v)
     session.add(
@@ -448,12 +487,13 @@ async def get_admin_analytics(session: AsyncSession = Depends(get_db)):
     metrics = await _compute_metrics(session)
     total_subs = metrics["total_subscriptions"]
     cancelled_subs = metrics["cancelled_subscriptions"]
-    renewal_rate = round(((total_subs - cancelled_subs) / total_subs) * 100, 1) if total_subs > 0 else 100.0
+    non_cancelled_ratio = round(((total_subs - cancelled_subs) / total_subs) * 100, 1) if total_subs > 0 else 100.0
 
     return {
         "mrr_minor": mrr_minor,
         "arr_minor": arr_minor,
-        "renewal_rate_percent": renewal_rate,
+        "non_cancelled_ratio_percent": non_cancelled_ratio,
+        "renewal_rate_percent": non_cancelled_ratio,
         "metrics": metrics,
         "plan_distribution": plan_distribution,
         "status_distribution": status_distribution,

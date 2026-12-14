@@ -75,6 +75,24 @@ def render_email_template(event_type: str, subject: str, details: dict | None = 
             f"Automated payment retry #{attempt} for invoice {inv_num} completed with status: {outcome}.\n\n"
             f"Support: {support}"
         )
+    elif event_type == "auth.password_reset":
+        token = info.get("reset_token", "")
+        mins = info.get("expires_minutes", 30)
+        text = (
+            f"Hello,\n\n"
+            f"We received a request to reset your {company} password.\n"
+            f"Use this reset token within {mins} minutes: {token}\n\n"
+            f"If you did not request this, you can safely ignore this email.\n"
+            f"Support: {support}"
+        )
+    elif event_type == "auth.email_verification":
+        token = info.get("verification_token", "")
+        hours = info.get("expires_hours", 24)
+        text = (
+            f"Hello,\n\n"
+            f"Please verify your {company} email address within {hours} hours using token: {token}\n\n"
+            f"Support: {support}"
+        )
     else:
         text = f"Hello,\n\nBilling update from {company}: {subject}\n\nSupport: {support}"
 

@@ -1,3 +1,4 @@
+import re
 import uuid
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -64,6 +65,39 @@ class DeployServerRequest(BaseModel):
     has_load_balancer: bool = Field(default=False)
 
 
+def _resolve_plan_limits(sub: Subscription | None) -> dict:
+    """Resolve cloud entitlements dynamically from plan.features, falling back to TIER_LIMITS."""
+    if not sub or not sub.plan:
+        return dict(TIER_LIMITS["free"])
+
+    plan = sub.plan
+    plan_code = plan.code.lower()
+    base = dict(TIER_LIMITS.get(plan_code, TIER_LIMITS["starter"]))
+    base["tier_name"] = plan.name
+
+    features = plan.features if isinstance(plan.features, list) else []
+    for feat in features:
+        if not isinstance(feat, str):
+            continue
+        low = feat.lower()
+        if "unlimited server" in low:
+            base["max_servers"] = 100
+        else:
+            m_srv = re.search(r"(\d+)\s+cloud\s+server", low)
+            if m_srv:
+                base["max_servers"] = int(m_srv.group(1))
+        m_cpu = re.search(r"(\d+)\s+vcpu", low)
+        if m_cpu:
+            base["max_vcpus_per_server"] = int(m_cpu.group(1))
+        m_ram = re.search(r"(\d+)\s*gb\s*ram", low)
+        if m_ram:
+            base["max_ram_per_server"] = int(m_ram.group(1))
+        if "load balancer" in low and "locked" not in low.replace("unlocked", ""):
+            base["load_balancer_allowed"] = True
+
+    return base
+
+
 async def _get_customer_and_subscription(session: AsyncSession, user_id: uuid.UUID):
     user_repo = UserRepository(session)
     customer = await user_repo.get_customer_by_user_id(user_id)
@@ -93,9 +127,10 @@ async def get_cloud_resources(
     """
     customer, sub = await _get_customer_and_subscription(session, current_user.id)
 
-    # Determine plan limits
+    # Determine plan limits dynamically
     plan_code = sub.plan.code.lower() if sub and sub.plan else "free"
-    limits = TIER_LIMITS.get(plan_code, TIER_LIMITS["free"])
+    plan_code = sub.plan.code.lower() if sub and sub.plan else "free"
+    limits = _resolve_plan_limits(sub)
 
     # Determine if billing state locks resources
     sub_status = sub.status if sub else None
@@ -108,9 +143,9 @@ async def get_cloud_resources(
             f"Billing Alert: Subscription is {sub_status.value.upper()}. "
             "Cloud resources are throttled until outstanding invoices are settled."
         )
-    elif sub_status == SubscriptionStatus.CANCELLED:
+    elif sub_status in (SubscriptionStatus.CANCELLED, SubscriptionStatus.EXPIRED):
         is_locked = True
-        lock_reason = "Subscription is CANCELLED. Upgrade to deploy cloud resources."
+        lock_reason = f"Subscription is {sub_status.value.upper()}. Subscribe to deploy cloud resources."
 
     # Fetch deployed servers
     stmt = (
@@ -169,15 +204,20 @@ async def deploy_server(
     customer, sub = await _get_customer_and_subscription(session, current_user.id)
 
     plan_code = sub.plan.code.lower() if sub and sub.plan else "free"
-    limits = TIER_LIMITS.get(plan_code, TIER_LIMITS["free"])
+    limits = _resolve_plan_limits(sub)
 
     # 1. Check Subscription Health Gating
-    if sub and sub.status in (SubscriptionStatus.PAST_DUE, SubscriptionStatus.SUSPENDED):
+    if sub and sub.status in (
+        SubscriptionStatus.PAST_DUE,
+        SubscriptionStatus.SUSPENDED,
+        SubscriptionStatus.CANCELLED,
+        SubscriptionStatus.EXPIRED,
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
                 f"Billing Gate: Your subscription is currently {sub.status.value.upper()}. "
-                "Cloud server deployment is suspended until payments are recovered."
+                "Cloud server deployment is suspended until your subscription is active."
             ),
         )
 

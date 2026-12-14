@@ -1,4 +1,5 @@
-from sqlalchemy import Boolean, String
+from datetime import datetime
+from sqlalchemy import Boolean, DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, enum_type
@@ -14,5 +15,6 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         enum_type(UserRole, "user_role"), default=UserRole.CUSTOMER
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     customer: Mapped["Customer | None"] = relationship(back_populates="user")  # noqa: F821
