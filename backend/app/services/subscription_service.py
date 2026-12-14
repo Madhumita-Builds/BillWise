@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.billing_math import calculate_proration
-from app.models import BillingCycle, Invoice, InvoiceLineItem, Subscription
+from app.models import BillingCycle, Customer, Invoice, InvoiceLineItem, Subscription, User
 from app.models.enums import (
     BillingInterval,
     CycleStatus,
@@ -22,6 +22,7 @@ from app.repositories.subscription_repository import SubscriptionRepository
 from app.services.catalog_service import CatalogService, compute_tax_minor
 from app.services.ledger_service import LedgerService
 from app.services.notification_service import NotificationService
+from app.services.pdf_service import build_invoice_billing_snapshot
 from app.services.subscription_state_machine import assert_transition
 
 
@@ -51,6 +52,21 @@ class SubscriptionService:
         self.ledger = LedgerService(session)
         self.catalog = CatalogService(session)
         self.notifications = NotificationService(session)
+
+    async def _build_customer_billing_snapshot(self, customer_id: uuid.UUID) -> dict:
+        customer = await self.session.get(Customer, customer_id)
+        owner_email = ""
+        if customer is not None:
+            owner_user = await self.session.get(User, customer.user_id)
+            if owner_user is not None:
+                owner_email = owner_user.email
+        return build_invoice_billing_snapshot(
+            customer_name=customer.name if customer else None,
+            customer_email=owner_email,
+            customer_company=customer.company_name if customer else None,
+            customer_address=customer.billing_address if customer else None,
+            customer_gstin=customer.gstin if customer else None,
+        )
 
     async def create_subscription(self, customer_id: uuid.UUID, plan_code: str) -> Subscription:
         plan = await self.plans.get_by_code(plan_code)
@@ -214,6 +230,7 @@ class SubscriptionService:
             total_minor = net_subtotal + tax_minor
 
             invoice_number = await self.invoices.generate_invoice_number()
+            billing_snapshot = await self._build_customer_billing_snapshot(subscription.customer_id)
             invoice = Invoice(
                 number=invoice_number,
                 customer_id=subscription.customer_id,
@@ -227,6 +244,7 @@ class SubscriptionService:
                 tax_minor=tax_minor,
                 total_minor=total_minor,
                 paid_minor=total_minor if total_minor <= 0 else 0,
+                billing_snapshot=billing_snapshot,
                 issued_at=now,
                 due_at=now,
                 paid_at=now if total_minor <= 0 else None,
@@ -357,6 +375,7 @@ class SubscriptionService:
         total_minor = subtotal_minor + tax_minor
 
         invoice_number = await self.invoices.generate_invoice_number()
+        billing_snapshot = await self._build_customer_billing_snapshot(subscription.customer_id)
         invoice = Invoice(
             number=invoice_number,
             customer_id=subscription.customer_id,
@@ -371,6 +390,7 @@ class SubscriptionService:
             tax_minor=tax_minor,
             total_minor=total_minor,
             paid_minor=total_minor if total_minor == 0 else 0,
+            billing_snapshot=billing_snapshot,
             issued_at=now,
             due_at=new_start,
             paid_at=now if total_minor == 0 else None,
@@ -472,6 +492,7 @@ class SubscriptionService:
             total_minor = taxable_minor + tax_minor
 
             invoice_number = await self.invoices.generate_invoice_number()
+            billing_snapshot = await self._build_customer_billing_snapshot(customer_id)
             invoice = Invoice(
                 number=invoice_number,
                 customer_id=customer_id,
@@ -487,6 +508,7 @@ class SubscriptionService:
                 total_minor=total_minor,
                 paid_minor=total_minor if total_minor == 0 else 0,
                 coupon_code=applied_coupon,
+                billing_snapshot=billing_snapshot,
                 issued_at=now,
                 due_at=now,
                 paid_at=now if total_minor == 0 else None,

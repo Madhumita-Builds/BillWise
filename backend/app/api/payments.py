@@ -29,7 +29,7 @@ from app.services.catalog_service import CatalogError, CatalogService, compute_t
 from app.services.ledger_service import LedgerService
 from app.services.notification_service import NotificationService
 from app.services.payment_service import PaymentService
-from app.services.pdf_service import PDFInvoiceGenerator
+from app.services.pdf_service import PDFInvoiceGenerator, build_invoice_billing_snapshot
 
 router = APIRouter(prefix="/api/invoices", tags=["invoices"])
 payments_ops_router = APIRouter(prefix="/api/payments", tags=["payments"])
@@ -274,6 +274,14 @@ async def create_one_time_invoice(
     total_minor = taxable_minor + tax_minor
 
     now = datetime.now(timezone.utc)
+    owner_user = await session.get(User, customer.user_id)
+    billing_snapshot = build_invoice_billing_snapshot(
+        customer_name=customer.name,
+        customer_email=owner_user.email if owner_user else "",
+        customer_company=customer.company_name,
+        customer_address=customer.billing_address,
+        customer_gstin=customer.gstin,
+    )
     inv_repo = InvoiceRepository(session)
     invoice_number = await inv_repo.generate_invoice_number()
     invoice = Invoice(
@@ -291,6 +299,7 @@ async def create_one_time_invoice(
         paid_minor=total_minor if total_minor == 0 else 0,
         coupon_code=applied_coupon,
         notes=data.notes,
+        billing_snapshot=billing_snapshot,
         issued_at=now,
         due_at=now + timedelta(days=data.due_days),
         paid_at=now if total_minor == 0 else None,
@@ -463,22 +472,46 @@ async def download_invoice_pdf(
         current_user,
         forbidden_detail="Not authorized to download this invoice",
     )
-    user_repo = UserRepository(session)
-    customer = await user_repo.get_customer_by_id(invoice.customer_id)
-    customer_email = current_user.email
-    if customer:
-        owner_user = await session.get(User, customer.user_id)
-        if owner_user:
-            customer_email = owner_user.email
-    customer_name = customer.name if customer else "Valued Customer"
+    snap = invoice.billing_snapshot if isinstance(invoice.billing_snapshot, dict) else None
+    if snap:
+        customer_name = snap.get("customer_name") or "Valued Customer"
+        customer_email = snap.get("customer_email") or current_user.email
+        customer_company = snap.get("customer_company")
+        customer_address = snap.get("customer_address")
+        customer_gstin = snap.get("customer_gstin")
+        seller_name = snap.get("seller_name")
+        seller_address = snap.get("seller_address")
+        seller_gstin = snap.get("seller_gstin")
+        seller_support_email = snap.get("seller_support_email")
+    else:
+        # Legacy fallback for pre-migration invoices without billing_snapshot
+        user_repo = UserRepository(session)
+        customer = await user_repo.get_customer_by_id(invoice.customer_id)
+        customer_email = current_user.email
+        if customer:
+            owner_user = await session.get(User, customer.user_id)
+            if owner_user:
+                customer_email = owner_user.email
+        customer_name = customer.name if customer else "Valued Customer"
+        customer_company = customer.company_name if customer else None
+        customer_address = customer.billing_address if customer else None
+        customer_gstin = customer.gstin if customer else None
+        seller_name = None
+        seller_address = None
+        seller_gstin = None
+        seller_support_email = None
 
     pdf_bytes = PDFInvoiceGenerator.generate(
         invoice=invoice,
         customer_name=customer_name,
         customer_email=customer_email,
-        customer_company=customer.company_name if customer else None,
-        customer_address=customer.billing_address if customer else None,
-        customer_gstin=customer.gstin if customer else None,
+        customer_company=customer_company,
+        customer_address=customer_address,
+        customer_gstin=customer_gstin,
+        seller_name=seller_name,
+        seller_address=seller_address,
+        seller_gstin=seller_gstin,
+        seller_support_email=seller_support_email,
     )
 
     return Response(
