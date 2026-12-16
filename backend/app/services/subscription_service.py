@@ -84,6 +84,7 @@ class SubscriptionService:
         subscription = Subscription(
             customer_id=customer_id,
             plan_id=plan.id,
+            agreed_price_minor=plan.price_minor,
             status=SubscriptionStatus.TRIALING if has_trial else SubscriptionStatus.ACTIVE,
             trial_ends_at=now + timedelta(days=plan.trial_days) if has_trial else None,
             current_period_start=now,
@@ -214,9 +215,14 @@ class SubscriptionService:
         invoice: Invoice | None = None
 
         if subscription.status == SubscriptionStatus.ACTIVE:
+            effective_old_price = (
+                subscription.agreed_price_minor
+                if subscription.agreed_price_minor is not None
+                else old_plan.price_minor
+            )
             calc = calculate_proration(
                 old_plan_name=old_plan.name,
-                old_plan_price_minor=old_plan.price_minor,
+                old_plan_price_minor=effective_old_price,
                 new_plan_name=new_plan.name,
                 new_plan_price_minor=new_plan.price_minor,
                 period_start=subscription.current_period_start,
@@ -278,7 +284,7 @@ class SubscriptionService:
                 await self.ledger.record(
                     customer_id=subscription.customer_id,
                     invoice_id=invoice.id,
-                    entry_type=LedgerEntryType.PRORATION_CREDIT,
+                    entry_type=LedgerEntryType.CREDIT_ADJUSTMENT,
                     amount_minor=calc.net_amount_due_minor,
                     currency=new_plan.currency,
                     reference_id=f"invoice:{invoice.id}",
@@ -287,6 +293,7 @@ class SubscriptionService:
 
         subscription.plan_id = new_plan.id
         subscription.plan = new_plan
+        subscription.agreed_price_minor = new_plan.price_minor
         self.session.add(
             AuditLog(
                 actor_user_id=actor_user_id,
@@ -370,7 +377,11 @@ class SubscriptionService:
         subscription.current_period_end = new_end
 
         tax_rate = await self.catalog.get_default_tax_rate()
-        subtotal_minor = subscription.plan.price_minor
+        subtotal_minor = (
+            subscription.agreed_price_minor
+            if subscription.agreed_price_minor is not None
+            else subscription.plan.price_minor
+        )
         tax_minor = compute_tax_minor(subtotal_minor, tax_rate)
         total_minor = subtotal_minor + tax_minor
 
@@ -458,6 +469,7 @@ class SubscriptionService:
         subscription = Subscription(
             customer_id=customer_id,
             plan_id=plan.id,
+            agreed_price_minor=plan.price_minor,
             status=SubscriptionStatus.ACTIVE,
             current_period_start=now,
             current_period_end=period_end,

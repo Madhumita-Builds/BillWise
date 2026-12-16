@@ -67,6 +67,7 @@ async def list_subscriptions(
             "plan_name": s.plan.name if s.plan else None,
             "plan_code": s.plan.code if s.plan else None,
             "plan_price_minor": s.plan.price_minor if s.plan else 0,
+            "agreed_price_minor": s.agreed_price_minor,
             "status": s.status.value,
             "current_period_start": s.current_period_start,
             "current_period_end": s.current_period_end,
