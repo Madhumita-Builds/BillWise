@@ -1,55 +1,25 @@
-# Deployment Guide (Render + Vercel & Full Docker Stack)
+# Deployment guide
 
-BillWise separates its **React SPA (`frontend/`)** and **FastAPI + PostgreSQL + Redis + Celery backend (`backend/`)**.
+[BillWise](../../README.md) · [Local demo](../../README.md#isolated-demo) · [Runtime architecture](../architecture/system-architecture.md)
 
-## Architecture & Free-Tier Hosting Reality
+The [Vercel frontend](https://bill-wise-taupe-alpha.vercel.app/) and [Render API documentation](https://billwise-api-h8p6.onrender.com/docs) belong to the earlier deployment. Availability and deployed revisions have not been verified here. The stabilization branch awaits a separate deployment.
 
-- **Full Production / Self-Hosted Docker (`docker-compose.yml`)**: Runs all 7 services together (`api`, `worker`, `beat`, `db`, `redis`, `frontend`, `mailpit`), including automated daily renewals, dunning retries, and async SMTP notifications.
-- **Free-Tier Cloud Demo (Render + Vercel via `render.yaml`)**:
-  - **Vercel**: Hosts `frontend/` (free Hobby plan).
-  - **Render**: Hosts `billwise-api`, `billwise-db` (PostgreSQL free tier, 90-day expiry on free instances), and `billwise-redis` (Key Value free tier).
-  - **Limitation**: Render's free tier does **not** include always-on Background Worker services (`celery worker` and `celery beat`). On Render free tier, scheduled Celery Beat cron jobs do not run automatically; renewals and dunning can still be triggered manually from the **Admin Dashboard → Background Jobs** panel (or via an external cron hitting an authenticated admin job endpoint), and upgrading to paid Render Worker services (~$7/month each) or a Docker VPS is required for hands-free scheduled billing.
+## Before exposing a demo
 
-## Step 1 — Deploy Backend on Render (using `render.yaml`)
+- Keep the current build private until account recovery data is protected. [Authentication](../../backend/app/api/auth.py) passes raw recovery and verification tokens into [notification details](../../backend/app/services/notification_service.py). The [admin notification endpoint](../../backend/app/api/admin.py) returns those details. Remove sensitive payloads from persistent history and API output, review existing data and test access restrictions before release.
+- Review seeded privileged users and the [sign-in shortcuts](../../frontend/src/pages/Login.jsx). Set `VITE_ENABLE_DEMO_LOGIN=false` when building a public frontend. Hiding buttons alone leaves any seeded accounts in place. Restrict privileged access separately.
+- Use dedicated data stores and fictional identities. Keep payments simulated, review webhook signing configuration and prevent external email delivery. The local demo override is development configuration. The Render blueprint does not enable `DEMO_MODE` by itself.
 
-1. Sign in to [Render](https://render.com) with your GitHub account (`Madhumita-DevCraft/BillWise`).
-2. Click **New → Blueprint** and select the `Madhumita-DevCraft/BillWise` repository.
-3. Render automatically detects `render.yaml` and provisions:
-   - `billwise-db` (PostgreSQL)
-   - `billwise-redis` (Redis / Key Value)
-   - `billwise-api` (FastAPI + `alembic upgrade head` + `python -m scripts.seed`)
-4. Wait for `billwise-api` to finish deploying and copy its URL (e.g., `https://billwise-api.onrender.com`).
-5. Verify it by opening `https://billwise-api.onrender.com/health`.
+## Hosting configuration
 
-> **Note on `DATABASE_URL`:** `Settings.normalize_database_url` automatically converts `postgres://` and `postgresql://` into `postgresql+asyncpg://` and translates `sslmode=require` to `ssl=require` for Neon/Render PostgreSQL.
+1. Review [render.yaml](../../render.yaml) against the intended environment. It defines a PostgreSQL database, a Redis-compatible key-value service and a Python web service rooted at `backend`. Startup migrates, runs the standard seed and starts Uvicorn. Review or replace that seed step before using real data.
+2. Provide the database and Redis settings through service bindings. Check `APP_ENV=production`, independent strong signing secrets, `FAKE_GATEWAY_MODE=true` and the exact frontend origin in `CORS_ORIGINS`. Keep secrets out of source control and frontend variables.
+3. For a fictional demo, explicitly enable `DEMO_MODE=true`, leave external SMTP disabled and confirm the isolated database target before any seeding. The [sanitized seed](../../backend/scripts/seed_demo_sanitized.py) includes the base seed. It cannot anonymize an existing database.
+4. Configure [Vercel](https://vercel.com) with root `frontend`, build command `npm run build` and output `dist`. Set `VITE_API_URL` to the chosen API origin followed by `/api`. Verify direct navigation to portal routes as well as in-app navigation.
+5. Check `/health`, the database and Redis fields of `/health/ready`, and `/docs` on the API origin. Test authorization, PDF downloads and simulated payments with disposable accounts.
 
-## Step 2 — Deploy Frontend on Vercel
+## Background jobs and delivery
 
-1. Sign in to [Vercel](https://vercel.com) with your GitHub account and import `Madhumita-DevCraft/BillWise`.
-2. Set **Root Directory** to `frontend`.
-3. Add Environment Variables:
-   - `VITE_API_URL` = `https://billwise-api.onrender.com/api` *(use your actual Render API URL)*
-   - `VITE_ENABLE_DEMO_LOGIN` = `true` *(only for public portfolio demo; set `false` for real customer production)*
-4. Click **Deploy**. `frontend/vercel.json` handles React Router SPA routes (`/pricing`, `/login`, `/forgot-password`, `/reset-password`, `/verify-email`, `/dashboard`, `/staff`, `/admin`).
-5. Copy your live Vercel URL (e.g., `https://billwise-demo.vercel.app`).
+The checked-in [Render](https://render.com) blueprint omits both Celery processes. Redis alone cannot run scans or deliver queued mail. For scheduled processing, provide a continuously running worker and a single Beat scheduler using the same backend revision, database and queue. See the [Compose commands](../../docker-compose.yml) and [schedule](../architecture/system-architecture.md#scheduled-processing).
 
-## Step 3 — Update Backend Environment Variables
-
-In Render → `billwise-api` → **Environment**, verify:
-
-- `APP_ENV` = `production`
-- `JWT_SECRET_KEY` and `SECRET_KEY` = strong random 32+ char strings (auto-generated by `render.yaml`)
-- `CORS_ORIGINS` = `https://billwise-demo.vercel.app,http://localhost:5173`
-- `DEMO_MODE` = `true` *(for public portfolio demos, locks demo passwords & disables external SMTP)*
-- `FAKE_GATEWAY_MODE` = `true` *(for simulated demo payments; set `false` and supply real `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` for Razorpay test/live mode)*
-- Optional SMTP: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_USE_TLS`
-
-## Step 4 — Isolated Public Demo Data
-
-For a public portfolio demo database, run the sanitized demo seed script once against the isolated demo database:
-
-```bash
-python -m scripts.seed_demo_sanitized
-```
-
-Never point a public demo deployment at a database containing real customer PII or real payment records.
+Verify task execution and email capture separately. Mailpit is local. External delivery requires reviewed SMTP settings and a running worker. No live payment or end-to-end Razorpay sandbox verification is implied.

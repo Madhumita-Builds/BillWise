@@ -1,63 +1,52 @@
-# Development Setup Guide
+# Development setup
 
-## Option 1 — Docker Compose (Recommended)
+For the seven-service stack, follow the [PowerShell quick start](../../README.md#quick-start). For populated screenshots and demonstrations use the [isolated demo](../../README.md#isolated-demo). For tests use the [disposable PostgreSQL project](../../README.md#testing). Running pytest against the active application database can cancel subscriptions.
 
-Docker Compose starts all 7 services (`db`, `redis`, `mailpit`, `api`, `worker`, `beat`, `frontend`), runs Alembic migrations, and seeds initial demo accounts and plans automatically.
+## Run the application processes locally
 
-### 1. Configure Environment
-```bash
-cp .env.example .env
-```
-The default Compose fallback variables work out of the box for local development.
+Use Python 3.12, Node.js 22, PostgreSQL 16 and Redis 7. Start with an empty local database and a dedicated queue. If using Docker for infrastructure only, configure the root `.env` as in the quick start and run the following from the repository root.
 
-### 2. Start All Services
-```bash
-docker compose up -d --build
+```powershell
+docker compose up -d --wait db redis mailpit
 ```
 
-### 3. Access Endpoints
-- **Web App (Frontend):** `http://localhost:5173`
-- **API Docs (Swagger):** `http://localhost:8000/docs`
-- **Mailpit Email Inbox:** `http://localhost:8025`
-- **PostgreSQL:** `localhost:5433` (inside Docker network: `db:5432`)
-- **Redis:** `localhost:6379`
+For host processes, set `DATABASE_URL` in your private root `.env` to an async SQLAlchemy PostgreSQL URL using the `postgresql+asyncpg` driver, your local credentials, host `localhost`, port `5433` and the chosen development database. Set `SMTP_HOST=localhost`, `SMTP_PORT=1025` and `SMTP_USE_TLS=false`. Restore `SMTP_HOST=mailpit` before switching back to the full Compose stack.
 
-### 4. Run Backend Tests (Inside Docker API Container)
-```bash
-docker compose exec api pytest -v
-```
+### API
 
----
+In a PowerShell terminal, create a virtual environment. Verify the database target before migrations and seeding.
 
-## Option 2 — Local Manual Setup (Without Docker for App Processes)
-
-### Prerequisites
-- Python 3.12+
-- Node.js 20+ / 22+
-- PostgreSQL 16+
-- Redis 7+
-
-### 1. Backend
-```bash
-cd backend
+```powershell
+Set-Location backend
 python -m venv .venv
-# Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
-pip install -r requirements.txt
-alembic upgrade head
-python -m scripts.seed
-uvicorn app.main:app --reload --port 8000
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\alembic.exe upgrade head
+.\.venv\Scripts\python.exe -m scripts.seed
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-### 2. Celery Worker & Beat (Separate Terminals)
+Check [API readiness](http://localhost:8000/health/ready) and [Swagger UI](http://localhost:8000/docs).
+
+### Worker and scheduler
+
+Use separate terminals starting in `backend` with the same Redis configuration as the API. Celery reads `REDIS_URL` from the process environment and defaults to local port 6379, database 0. On Windows, prefer the full Compose quick start. The following commands assume a POSIX environment with an activated backend virtual environment. Keep a single Beat instance per queue.
+
 ```bash
-cd backend
 celery -A app.core.celery_app worker --loglevel=info
+```
+
+```bash
 celery -A app.core.celery_app beat --loglevel=info
 ```
 
-### 3. Frontend
-```bash
-cd frontend
-npm install
-npm run dev
+### Frontend
+
+From the repository root in another terminal, start [Vite](../../frontend/vite.config.js). Its development server proxies `/api` to port 8000.
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev
 ```
+
+Open [BillWise](http://localhost:5173) and [Mailpit](http://localhost:8025). Stop each foreground process with Ctrl+C, then run `docker compose down` from the root to stop local infrastructure without removing the database volume.
