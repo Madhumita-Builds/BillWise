@@ -24,3 +24,17 @@
 ## 6. Dynamic Plan Entitlements via Structured Features
 - **Decision**: Resolve cloud compute quotas dynamically from `Plan.features` (`_resolve_plan_limits`) with fallback to `TIER_LIMITS`, and enforce non-destructive downgrade behavior (block new resource creation rather than deleting existing simulated servers).
 - **Rationale**: Allows Admin-created plans to control quotas immediately without requiring schema changes or code deployments.
+
+
+## Plan Entitlements & Subscription Price Grandfathering (2026-12-16)
+
+- **Structured Plan Entitlements (`Plan.features` JSON)**:
+  - Newly created/edited plans store `{"entitlements": {"max_servers": int, "max_vcpus": int, "max_ram_gb": int, "load_balancer_allowed": bool}, "highlights": [str, ...]}`.
+  - `load_balancer_allowed` is a boolean feature gate (not a separate numeric quantity limit); servers with `has_load_balancer=True` count toward `max_servers`.
+  - Unknown legacy `list[str]` plans without explicit quota strings fall back conservatively to Free-tier limits (`1 server, 1 vCPU, 2 GB RAM, load_balancer_allowed=false`) with `ambiguous_legacy=true`.
+- **Subscription Price Grandfathering (`Subscription.agreed_price_minor`)**:
+  - New subscriptions and voluntary plan changes snapshot `agreed_price_minor` from the catalog plan at the time of agreement.
+  - Renewals and mid-cycle proration use `agreed_price_minor` (falling back to `plan.price_minor` only for legacy `NULL` rows where original agreed price cannot be assumed).
+  - Resource entitlements update dynamically when an Admin edits a plan; if a quota reduction places an account over quota, existing servers are preserved (`over_quota=true`) while new provisioning is blocked.
+- **JWT Session Invalidation**:
+  - Password changes and resets set `User.password_changed_at = now`. `get_current_user` rejects any JWT whose `iat` precedes `password_changed_at`.

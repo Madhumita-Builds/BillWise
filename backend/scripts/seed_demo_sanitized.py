@@ -1,7 +1,7 @@
 """Sanitized demo dataset seed script with strictly fictional customer details.
 
-Intended for isolated public demo / showcase environments only.
-Does NOT delete existing records or modify production data.
+Intended for an isolated public demo database (proposed name: billwise_demo).
+Does NOT delete existing records or modify development/production data.
 
 Run from backend/:
     python -m scripts.seed_demo_sanitized
@@ -117,6 +117,7 @@ async def seed_sanitized_demo() -> None:
                 sub = Subscription(
                     customer_id=customer.id,
                     plan_id=plan.id,
+                    agreed_price_minor=plan.price_minor,
                     status=entry["status"],
                     current_period_start=now - timedelta(days=10),
                     current_period_end=now + timedelta(days=20),

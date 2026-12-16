@@ -121,3 +121,12 @@ Log out and log in as `admin@billwise.com`:
 - **Simulated**:
   - **Simulated Payment Gateway (`FAKE_GATEWAY_MODE=true`)**: Simulates Razorpay checkout orders and payment success/failure without charging real bank accounts. Switch to `FAKE_GATEWAY_MODE=false` with Razorpay Test Mode keys to use Razorpay's sandbox checkout.
   - **Cloud Infrastructure (`/api/cloud`)**: Simulated server provisioning used to demonstrate subscription-based quota enforcement (not connected to real AWS/GCP/Azure).
+
+
+---
+
+## 8. Plan Architecture, Grandfathering & Verification Notes
+
+- **Agreed Price Grandfathering**: When you subscribe to a plan, your `agreed_price_minor` is locked in for future renewals even if an Admin later changes the public catalog price. Upgrading or downgrading establishes the new plan's price as your new agreed price.
+- **Cloud Quotas & Load Balancers**: `Max Servers`, `Total vCPUs`, and `Total RAM (GB)` are enforced in aggregate across your deployed servers. **Load Balancers** are a boolean feature entitlement (unlocked/locked per plan). If a plan quota is reduced below your current usage, existing servers remain intact and new provisioning is blocked until usage is within limits.
+- **Verification & Password Reset**: Registration automatically dispatches a 24-hour verification token to Mailpit (`http://localhost:8025`). Password reset dispatches a 30-minute one-time reset token and invalidates prior JWT sessions via `password_changed_at`.
