@@ -33,7 +33,8 @@ async def test_full_payment_and_webhook_flow():
             service = SubscriptionService(session)
 
             sub = await service.create_subscription(customer.id, "starter")
-            await service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+            if sub.status == SubscriptionStatus.TRIALING:
+                sub, _ = await service.renew_subscription(sub.id, effective_at=sub.current_period_end)
             sub_id = sub.id
 
             # Upgrade to Pro to generate an open invoice

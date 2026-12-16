@@ -29,7 +29,8 @@ async def test_dunning_recovery_updates_paid_minor_and_ledger():
         sub_service = SubscriptionService(session)
 
         sub = await sub_service.create_subscription(customer.id, "starter")
-        await sub_service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+        if sub.status == SubscriptionStatus.TRIALING:
+            sub, _ = await sub_service.renew_subscription(sub.id, effective_at=sub.current_period_end)
         _, invoice = await sub_service.change_plan(sub.id, "pro")
         await sub_service.change_status(sub.id, SubscriptionStatus.PAST_DUE)
 
@@ -68,7 +69,8 @@ async def test_dunning_recovery_on_partially_paid_invoice_settles_remaining_only
         pay_service = PaymentService(session)
 
         sub = await sub_service.create_subscription(customer.id, "starter")
-        await sub_service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+        if sub.status == SubscriptionStatus.TRIALING:
+            sub, _ = await sub_service.renew_subscription(sub.id, effective_at=sub.current_period_end)
         _, invoice = await sub_service.change_plan(sub.id, "pro")
 
         partial_amount = invoice.total_minor // 2
@@ -111,7 +113,8 @@ async def test_dunning_failure_sends_failure_notification():
         sub_service = SubscriptionService(session)
 
         sub = await sub_service.create_subscription(customer.id, "starter")
-        await sub_service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+        if sub.status == SubscriptionStatus.TRIALING:
+            sub, _ = await sub_service.renew_subscription(sub.id, effective_at=sub.current_period_end)
         _, invoice = await sub_service.change_plan(sub.id, "pro")
         await sub_service.change_status(sub.id, SubscriptionStatus.PAST_DUE)
 
@@ -160,7 +163,8 @@ async def test_concurrent_payments_cannot_overpay_invoice():
         customer = await users.get_customer_by_user_id(user.id)
         sub_service = SubscriptionService(session)
         sub = await sub_service.create_subscription(customer.id, "starter")
-        await sub_service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+        if sub.status == SubscriptionStatus.TRIALING:
+            sub, _ = await sub_service.renew_subscription(sub.id, effective_at=sub.current_period_end)
         _, invoice = await sub_service.change_plan(sub.id, "pro")
         invoice_id = invoice.id
         total_minor = invoice.total_minor
@@ -197,7 +201,8 @@ async def test_webhook_duplicate_capture_different_event_id_and_late_failure():
         customer = await users.get_customer_by_user_id(user.id)
         sub_service = SubscriptionService(session)
         sub = await sub_service.create_subscription(customer.id, "starter")
-        await sub_service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+        if sub.status == SubscriptionStatus.TRIALING:
+            sub, _ = await sub_service.renew_subscription(sub.id, effective_at=sub.current_period_end)
         _, invoice = await sub_service.change_plan(sub.id, "pro")
 
         ps = PaymentService(session)
@@ -238,17 +243,17 @@ async def test_notification_failure_does_not_rollback_payment(monkeypatch):
     async def boom(*args, **kwargs):
         raise RuntimeError("SMTP/DB notification outage")
 
-    monkeypatch.setattr(NotificationService, "notify_customer", boom)
-
     async with SessionLocal() as session:
         users = UserRepository(session)
         user = await users.get_by_email("developer@billwise.com")
         customer = await users.get_customer_by_user_id(user.id)
         sub_service = SubscriptionService(session)
         sub = await sub_service.create_subscription(customer.id, "starter")
-        await sub_service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+        if sub.status == SubscriptionStatus.TRIALING:
+            sub, _ = await sub_service.renew_subscription(sub.id, effective_at=sub.current_period_end)
         _, invoice = await sub_service.change_plan(sub.id, "pro")
 
+        monkeypatch.setattr(NotificationService, "notify_customer", boom)
         ps = PaymentService(session)
         await ps.record_payment(
             invoice_id=invoice.id,

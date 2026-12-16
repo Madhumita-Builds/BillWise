@@ -38,7 +38,8 @@ async def test_dunning_payment_failure_moves_to_past_due():
             service = SubscriptionService(session)
 
             sub = await service.create_subscription(customer.id, "starter")
-            await service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+            if sub.status == SubscriptionStatus.TRIALING:
+                sub, _ = await service.renew_subscription(sub.id, effective_at=sub.current_period_end)
             sub_id = sub.id
 
             _, invoice = await service.change_plan(sub.id, "pro")
@@ -109,7 +110,8 @@ async def test_dunning_retry_successful_recovery():
         sub_service = SubscriptionService(session)
 
         sub = await sub_service.create_subscription(customer.id, "business")
-        await sub_service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+        if sub.status == SubscriptionStatus.TRIALING:
+            sub, _ = await sub_service.renew_subscription(sub.id, effective_at=sub.current_period_end)
         _, invoice = await sub_service.change_plan(sub.id, "enterprise")
         invoice_id = invoice.id
         await sub_service.change_status(sub.id, SubscriptionStatus.PAST_DUE)
@@ -146,7 +148,8 @@ async def test_dunning_exhaustion_suspends_subscription():
         sub_service = SubscriptionService(session)
 
         sub = await sub_service.create_subscription(customer.id, "starter")
-        await sub_service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+        if sub.status == SubscriptionStatus.TRIALING:
+            sub, _ = await sub_service.renew_subscription(sub.id, effective_at=sub.current_period_end)
         _, invoice = await sub_service.change_plan(sub.id, "pro")
         invoice_id = invoice.id
         await sub_service.change_status(sub.id, SubscriptionStatus.PAST_DUE)
@@ -196,7 +199,8 @@ async def test_dunning_background_worker_job():
         sub_service = SubscriptionService(session)
 
         sub = await sub_service.create_subscription(customer.id, "starter")
-        await sub_service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+        if sub.status == SubscriptionStatus.TRIALING:
+            sub, _ = await sub_service.renew_subscription(sub.id, effective_at=sub.current_period_end)
         _, invoice = await sub_service.change_plan(sub.id, "pro")
         await sub_service.change_status(sub.id, SubscriptionStatus.PAST_DUE)
         assert invoice is not None

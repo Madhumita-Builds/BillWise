@@ -11,14 +11,14 @@ from app.models.system import Notification
 
 
 @pytest.mark.anyio
-async def test_role_authorization_and_demo_password_protection():
+async def test_role_authorization_and_demo_password_protection(portal_passwords):
     """Verify Staff cannot access Admin endpoints and shared demo users cannot change passwords."""
     transport = ASGITransport(app=__import__("app.main", fromlist=["app"]).app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # Staff blocked from Admin metrics
         staff_login = await client.post(
             "/api/auth/login",
-            json={"email": "staff@billwise.com", "password": "staff123"},
+            json={"email": "staff@billwise.com", "password": portal_passwords["staff"]},
         )
         assert staff_login.status_code == 200
         staff_headers = {"Authorization": f"Bearer {staff_login.json()['access_token']}"}
@@ -28,14 +28,14 @@ async def test_role_authorization_and_demo_password_protection():
         # Shared demo user blocked from changing password
         cust_login = await client.post(
             "/api/auth/login",
-            json={"email": "customer@billwise.com", "password": "customer123"},
+            json={"email": "customer@billwise.com", "password": portal_passwords["customer"]},
         )
         assert cust_login.status_code == 200
         cust_headers = {"Authorization": f"Bearer {cust_login.json()['access_token']}"}
         pw_res = await client.post(
             "/api/auth/change-password",
             headers=cust_headers,
-            json={"current_password": "customer123", "new_password": "newpassword123"},
+            json={"current_password": portal_passwords["customer"], "new_password": "newpassword123"},
         )
         assert pw_res.status_code == 403
 
@@ -45,7 +45,7 @@ async def test_role_authorization_and_demo_password_protection():
 
 
 @pytest.mark.anyio
-async def test_password_reset_and_email_verification_one_time_tokens():
+async def test_password_reset_and_email_verification_one_time_tokens(auth_mail):
     """Verify forgot-password + reset-password and email verification consume tokens once."""
     app = __import__("app.main", fromlist=["app"]).app
     email = f"reset_test_{uuid.uuid4().hex[:8]}@billwise.com"
@@ -73,7 +73,8 @@ async def test_password_reset_and_email_verification_one_time_tokens():
                 )
             ).scalars().first()
             assert notif is not None
-            reset_token = notif.details["reset_token"]
+            assert notif.details == {}
+            reset_token = auth_mail["reset_token"]
 
         # Consume reset token
         rp = await client.post(

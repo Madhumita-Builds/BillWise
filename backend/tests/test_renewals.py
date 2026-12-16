@@ -24,7 +24,8 @@ async def test_subscription_automatic_renewal():
 
         service = SubscriptionService(session)
         sub = await service.create_subscription(customer.id, "starter")
-        await service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+        if sub.status == SubscriptionStatus.TRIALING:
+            sub, _ = await service.renew_subscription(sub.id, effective_at=sub.current_period_end)
         sub_id = sub.id
         old_end = sub.current_period_end
 

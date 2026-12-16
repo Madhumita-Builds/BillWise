@@ -220,7 +220,7 @@ async def test_builtin_and_ambiguous_legacy_plan_entitlements():
 
 
 @pytest.mark.anyio
-async def test_email_verification_and_password_reset_session_invalidation():
+async def test_email_verification_and_password_reset_session_invalidation(auth_mail):
     suffix = uuid.uuid4().hex[:8]
     email = f"sec-e2e-{suffix}@example.com"
     transport = httpx.ASGITransport(app=app)
@@ -241,7 +241,8 @@ async def test_email_verification_and_password_reset_session_invalidation():
                     )
                 )
             ).scalar_one()
-            verify_token = notif.details["verification_token"]
+            assert notif.details == {}
+            verify_token = auth_mail["verification_token"]
 
         # Valid verification token succeeds; reuse fails
         v1 = await client.post("/api/auth/verify-email", json={"token": verify_token})
@@ -272,7 +273,8 @@ async def test_email_verification_and_password_reset_session_invalidation():
                     )
                 )
             ).scalar_one()
-            reset_token = reset_notif.details["reset_token"]
+            assert reset_notif.details == {}
+            reset_token = auth_mail["reset_token"]
 
         # Sleep > 1s or ensure password_changed_at >= iat; JWT iat is second-resolution
         import asyncio
