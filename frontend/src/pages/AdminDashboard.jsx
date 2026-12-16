@@ -392,7 +392,7 @@ export default function AdminDashboard() {
     datasets: [
       {
         label: 'Collected (₹)',
-        data: revenueTrend.map((t) => t.mrr_minor / 100),
+        data: revenueTrend.map((t) => t.collected_minor / 100),
         borderColor: '#245B45',
         backgroundColor: 'rgba(36, 91, 69, 0.08)',
         fill: true,
@@ -938,7 +938,7 @@ export default function AdminDashboard() {
                       </td>
                       <td className="px-6 py-3.5 font-semibold text-[#202923]">{s.plan_name}</td>
                       <td className="px-6 py-3.5 text-right font-semibold tabular-nums text-[#202923]">
-                        ₹{(s.plan_price_minor / 100).toLocaleString('en-IN')}/mo
+                        ₹{(s.plan_price_minor / 100).toLocaleString('en-IN')}/{s.billing_interval === 'yearly' ? 'yr' : 'mo'}
                       </td>
                       <td className="px-6 py-3.5">
                         <span className={`${getSubBadgeClass(s.status)} uppercase`}>{s.status}</span>

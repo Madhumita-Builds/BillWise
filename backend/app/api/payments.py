@@ -163,10 +163,20 @@ async def list_all_invoices(
 
 @router.get("/export.csv", dependencies=[Depends(require_staff_or_admin)])
 async def export_invoices_csv(
+    status_filter: InvoiceStatus | None = Query(default=None, alias="status"),
+    q: str | None = Query(default=None),
+    customer_id: UUID | None = Query(default=None),
     limit: int = Query(default=500, ge=1, le=2000),
     session: AsyncSession = Depends(get_db),
 ):
     stmt = select(Invoice).order_by(Invoice.created_at.desc()).limit(limit)
+    if customer_id is not None:
+        stmt = stmt.where(Invoice.customer_id == customer_id)
+    if status_filter is not None:
+        stmt = stmt.where(Invoice.status == status_filter)
+    if q:
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Invoice.number.ilike(pattern), Invoice.notes.ilike(pattern)))
     invoices = (await session.execute(stmt)).scalars().all()
     buf = io.StringIO()
     writer = csv.writer(buf)
@@ -210,37 +220,6 @@ async def get_my_invoices(
     )
     invoices = (await session.execute(stmt)).scalars().all()
     return [_serialize_invoice(inv) for inv in invoices]
-
-
-@router.get("/export.csv", dependencies=[Depends(require_staff_or_admin)])
-async def export_invoices_csv(
-    limit: int = Query(default=500, ge=1, le=2000),
-    session: AsyncSession = Depends(get_db),
-):
-    stmt = select(Invoice).order_by(Invoice.created_at.desc()).limit(limit)
-    invoices = (await session.execute(stmt)).scalars().all()
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(["number", "customer_id", "status", "currency", "total_minor", "paid_minor", "outstanding_minor", "issued_at", "due_at", "paid_at"])
-    for inv in invoices:
-        writer.writerow([
-            inv.number,
-            str(inv.customer_id),
-            inv.status.value,
-            inv.currency,
-            inv.total_minor,
-            inv.paid_minor,
-            inv.outstanding_minor,
-            inv.issued_at.isoformat() if inv.issued_at else "",
-            inv.due_at.isoformat() if inv.due_at else "",
-            inv.paid_at.isoformat() if inv.paid_at else "",
-        ])
-    buf.seek(0)
-    return StreamingResponse(
-        iter([buf.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="billwise-invoices.csv"'},
-    )
 
 
 @router.post("/one-time", status_code=status.HTTP_201_CREATED)

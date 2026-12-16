@@ -8,6 +8,7 @@ Run from backend/:
 """
 
 import asyncio
+import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -78,6 +79,8 @@ FICTIONAL_CUSTOMERS = [
 
 
 async def seed_sanitized_demo() -> None:
+    if engine.url.database != "billwise_demo" and not engine.url.database.endswith("_test"):
+        raise RuntimeError("Use billwise_demo or a disposable test database.")
     await seed_base_catalog()
 
     async with SessionLocal() as session:
@@ -86,22 +89,6 @@ async def seed_sanitized_demo() -> None:
         now = datetime.now(timezone.utc)
         tax_rate = Decimal("18.00")
 
-        # Ensure base demo customer subscription has agreed_price_minor populated
-        base_cust_user = await users.get_by_email("customer@billwise.com")
-        if base_cust_user:
-            base_cust = await users.get_customer_by_user_id(base_cust_user.id)
-            if base_cust:
-                base_subs = (
-                    await session.execute(
-                        select(Subscription).where(Subscription.customer_id == base_cust.id)
-                    )
-                ).scalars().all()
-                for s in base_subs:
-                    if s.agreed_price_minor is None:
-                        pl = await session.get(Plan, s.plan_id)
-                        if pl:
-                            s.agreed_price_minor = pl.price_minor
-
         # Ensure 2nd staff account exists
         for staff_entry in FICTIONAL_STAFF:
             existing_staff = await users.get_by_email(staff_entry["email"])
@@ -109,7 +96,7 @@ async def seed_sanitized_demo() -> None:
                 await users.add(
                     User(
                         email=staff_entry["email"],
-                        hashed_password=hash_password("demo_staff_only_123!"),
+                        hashed_password=hash_password(secrets.token_urlsafe(32)),
                         role=staff_entry["role"],
                         is_active=True,
                     )
@@ -120,7 +107,7 @@ async def seed_sanitized_demo() -> None:
             if user is None:
                 user = User(
                     email=entry["email"],
-                    hashed_password=hash_password("demo_sandbox_only_123!"),
+                    hashed_password=hash_password(secrets.token_urlsafe(32)),
                     role=UserRole.CUSTOMER,
                     is_active=True,
                 )
@@ -151,9 +138,9 @@ async def seed_sanitized_demo() -> None:
                     plan_id=plan.id,
                     agreed_price_minor=plan.price_minor,
                     status=entry["status"],
-                    trial_ends_at=now + timedelta(days=10) if is_trial else None,
+                    trial_ends_at=now + timedelta(days=plan.trial_days - 10) if is_trial else None,
                     current_period_start=now - timedelta(days=25 if is_past_due else 10),
-                    current_period_end=now + timedelta(days=10 if is_trial else (-2 if is_past_due else 20)),
+                    current_period_end=now + timedelta(days=plan.trial_days - 10 if is_trial else (-2 if is_past_due else 20)),
                     cancelled_at=now - timedelta(days=3) if entry["status"] == SubscriptionStatus.CANCELLED else None,
                 )
                 session.add(sub)
@@ -255,6 +242,10 @@ async def seed_sanitized_demo() -> None:
                         )
                     )
                     if scenario == "refunded":
+                        # Preserve gross capture and reversal, mirror runtime invoice state.
+                        inv.paid_minor = 0
+                        inv.paid_at = None
+                        inv.status = InvoiceStatus.OPEN
                         ref = Refund(
                             payment_id=pay.id,
                             invoice_id=inv.id,
