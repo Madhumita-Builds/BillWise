@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import api from '../api/client';
 import BillWiseLogo from '../components/BillWiseLogo';
 import { KeyRound, CheckCircle2, AlertCircle, ArrowLeft, MailCheck } from 'lucide-react';
@@ -7,8 +7,12 @@ import { useAuth } from '../context/AuthContext';
 
 export default function VerifyEmail() {
   const { isAuthenticated } = useAuth();
-  const [searchParams] = useSearchParams();
-  const [token, setToken] = useState(searchParams.get('token') || '');
+  const [token, setToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('token') || '');
+  useEffect(() => {
+    if (window.location.hash) {
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    }
+  }, []);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -82,7 +86,7 @@ export default function VerifyEmail() {
                 <KeyRound className="w-4 h-4 text-[#68736B] absolute left-3 top-2.5" />
                 <input
                   id="ve-token"
-                  type="text"
+                  type="password"
                   required
                   value={token}
                   onChange={(e) => setToken(e.target.value)}

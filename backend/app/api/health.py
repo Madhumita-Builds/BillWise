@@ -22,8 +22,8 @@ async def readiness(session: AsyncSession = Depends(get_db)) -> dict[str, str]:
 
     try:
         await session.execute(text("SELECT 1"))
-    except Exception as exc:
-        db_status = f"error: {exc}"
+    except Exception:
+        db_status = "unavailable"
 
     try:
         import redis.asyncio as aioredis

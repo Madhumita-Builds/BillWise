@@ -1,3 +1,4 @@
+import asyncio
 import smtplib
 import uuid
 from datetime import datetime, timezone
@@ -37,6 +38,31 @@ class NotificationService:
     def __init__(self, session: AsyncSession):
         self.session = session
 
+    async def commit_auth_email(
+        self, *, recipient_email: str, subject: str, event_type: str, details: dict
+    ) -> None:
+        """Commit the digest before delivery. Keep the link out of Redis and history."""
+        notice = Notification(
+            recipient_email=recipient_email, subject=subject, event_type=event_type,
+            details={}, status=NotificationStatus.PENDING if settings.smtp_allowed else NotificationStatus.MOCKED,
+        )
+        self.session.add(notice)
+        await self.session.commit()
+        if not settings.smtp_allowed:
+            return
+        try:
+            await asyncio.to_thread(
+                send_smtp_email, recipient_email=recipient_email, subject=subject,
+                event_type=event_type, details=details,
+            )
+        except Exception:
+            # SMTP errors can contain the message body. Never log or store them.
+            notice.status = NotificationStatus.FAILED
+        else:
+            notice.status = NotificationStatus.SENT
+            notice.sent_at = datetime.now(timezone.utc)
+        await self.session.commit()
+
     async def log_and_dispatch(
         self,
         *,
@@ -45,11 +71,9 @@ class NotificationService:
         event_type: str,
         details: dict | None = None,
     ) -> Notification:
-        # In public demo mode, never dispatch external SMTP to arbitrary recipients
-        allow_smtp = bool(settings.smtp_host) and (
-            not settings.demo_mode
-            or settings.smtp_host in ("mailpit", "localhost", "127.0.0.1")
-        )
+        if event_type.startswith("auth."):
+            raise ValueError("Auth messages require private delivery")
+        allow_smtp = settings.smtp_allowed
         initial_status = (
             NotificationStatus.PENDING if allow_smtp else NotificationStatus.MOCKED
         )

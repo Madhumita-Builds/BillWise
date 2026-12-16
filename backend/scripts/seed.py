@@ -5,6 +5,9 @@ Run from the backend/ folder:  python -m scripts.seed
 """
 
 import asyncio
+import secrets
+
+from app.core.config import settings
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -82,16 +85,24 @@ PLANS = [
 ]
 
 ADMIN_EMAIL = "admin@billwise.com"
-ADMIN_PASSWORD = "admin123"
 
 STAFF_EMAIL = "staff@billwise.com"
-STAFF_PASSWORD = "staff123"
 
 CUSTOMER_EMAIL = "customer@billwise.com"
-CUSTOMER_PASSWORD = "customer123"
+
+
+def portal_hash(email: str) -> str:
+    password = settings.portal_passwords[email]
+    if password and len(password) < 16:
+        raise ValueError("Use at least 16 characters per local portal password.")
+    return hash_password(password or secrets.token_urlsafe(32))
 
 
 async def seed() -> None:
+    if settings.app_env.lower() == "production" and not settings.public_demo:
+        raise RuntimeError("Demo seeding is disabled for normal production.")
+    if settings.public_demo and engine.url.database != "billwise_demo":
+        raise RuntimeError("Public demo requires an isolated billwise_demo database.")
     async with SessionLocal() as session:
         plans = PlanRepository(session)
         users = UserRepository(session)
@@ -160,33 +171,24 @@ async def seed() -> None:
 
         # 2. Seed Admin User
         admin_user = await users.get_by_email(ADMIN_EMAIL)
-        admin_hash = hash_password(ADMIN_PASSWORD)
         if admin_user is None:
             await users.add(
-                User(email=ADMIN_EMAIL, hashed_password=admin_hash, role=UserRole.ADMIN)
+                User(email=ADMIN_EMAIL, hashed_password=portal_hash(ADMIN_EMAIL), role=UserRole.ADMIN)
             )
-        else:
-            admin_user.hashed_password = admin_hash
 
         # 2b. Seed Staff User
         staff_user = await users.get_by_email(STAFF_EMAIL)
-        staff_hash = hash_password(STAFF_PASSWORD)
         if staff_user is None:
             await users.add(
-                User(email=STAFF_EMAIL, hashed_password=staff_hash, role=UserRole.STAFF)
+                User(email=STAFF_EMAIL, hashed_password=portal_hash(STAFF_EMAIL), role=UserRole.STAFF)
             )
-        else:
-            staff_user.hashed_password = staff_hash
 
         # 3. Seed Customer User & Profile
         customer_user = await users.get_by_email(CUSTOMER_EMAIL)
-        customer_hash = hash_password(CUSTOMER_PASSWORD)
         if customer_user is None:
             customer_user = await users.add(
-                User(email=CUSTOMER_EMAIL, hashed_password=customer_hash, role=UserRole.CUSTOMER)
+                User(email=CUSTOMER_EMAIL, hashed_password=portal_hash(CUSTOMER_EMAIL), role=UserRole.CUSTOMER)
             )
-        else:
-            customer_user.hashed_password = customer_hash
 
         customer = await users.get_customer_by_user_id(customer_user.id)
         if customer is None:
@@ -210,6 +212,7 @@ async def seed() -> None:
                 sub = Subscription(
                     customer_id=customer.id,
                     plan_id=starter_plan.id,
+                    agreed_price_minor=starter_plan.price_minor,
                     status=SubscriptionStatus.ACTIVE,
                     current_period_start=now,
                     current_period_end=now + timedelta(days=30),

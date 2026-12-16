@@ -4,6 +4,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import decode_token
 from app.models import User
@@ -42,7 +43,7 @@ async def get_current_user(
         )
 
     user = await UserRepository(session).get_by_id(UUID(sub))
-    if not user or not user.is_active:
+    if not user or not user.is_active or not settings.account_allowed(user.email):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",

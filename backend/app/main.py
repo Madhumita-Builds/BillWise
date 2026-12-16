@@ -2,7 +2,7 @@ import logging
 import time
 import uuid
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
@@ -23,7 +23,21 @@ logger = logging.getLogger("billwise.api")
 
 _is_production = settings.app_env.lower() == "production"
 
+async def enforce_demo_policy(request: Request) -> None:
+    """Fail closed for every new route in the shared, production demo."""
+    path = request.scope["route"].path
+    if settings.app_env == "production" and path == "/api/auth/test-charge":
+        raise HTTPException(status_code=404, detail="Not found")
+    if not settings.public_demo:
+        return
+    if request.method == "POST" and path in {"/api/auth/login", "/api/auth/refresh"}:
+        return
+    if request.method not in {"GET", "HEAD"} or path.endswith("/export.csv"):
+        raise HTTPException(status_code=403, detail="This shared demo is read-only.")
+
+
 app = FastAPI(
+    dependencies=[Depends(enforce_demo_policy)],
     title="BillWise API",
     version="1.0.0",
     description="Subscription & Billing Management Platform",

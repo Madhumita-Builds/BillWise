@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.services.payment_service import (
     PaymentService,
@@ -20,6 +21,9 @@ async def handle_razorpay_webhook(
     Server-to-server webhook handler for Razorpay events.
     Verifies cryptographic HMAC-SHA256 signature before processing.
     """
+    if (settings.demo_mode or not settings.razorpay_webhook_secret
+            or (settings.app_env == "production" and settings.fake_gateway_mode)):
+        raise HTTPException(status_code=403, detail="Provider callbacks disabled.")
     if not x_razorpay_signature:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

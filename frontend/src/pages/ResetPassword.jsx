@@ -1,14 +1,18 @@
-import React, { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import BillWiseLogo from '../components/BillWiseLogo';
 import { KeyRound, Lock, CheckCircle2, AlertCircle, ArrowLeft } from 'lucide-react';
 
 export default function ResetPassword() {
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const [token, setToken] = useState(searchParams.get('token') || '');
+  const [token, setToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('token') || '');
   const [newPassword, setNewPassword] = useState('');
+  useEffect(() => {
+    if (window.location.hash) {
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    }
+  }, []);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -72,7 +76,7 @@ export default function ResetPassword() {
                 <KeyRound className="w-4 h-4 text-[#68736B] absolute left-3 top-2.5" />
                 <input
                   id="rp-token"
-                  type="text"
+                  type="password"
                   required
                   value={token}
                   onChange={(e) => setToken(e.target.value)}

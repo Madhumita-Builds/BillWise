@@ -1,6 +1,7 @@
 from pathlib import Path
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
@@ -23,14 +24,46 @@ class Settings(BaseSettings):
     # Payment Gateway (Razorpay)
     razorpay_key_id: str = "rzp_test_placeholder"
     razorpay_key_secret: str = "rzp_test_secret_placeholder"
-    razorpay_webhook_secret: str = "billwise_webhook_secret_key_12345"
+    razorpay_webhook_secret: str = ""
     fake_gateway_mode: bool = True
     demo_mode: bool = False
+    frontend_url: str = "http://localhost:5173"
+    demo_admin_password: str = Field(default="", repr=False)
+    demo_staff_password: str = Field(default="", repr=False)
+    demo_customer_password: str = Field(default="", repr=False)
     demo_emails: str = "customer@billwise.com,staff@billwise.com,admin@billwise.com"
 
     @property
     def demo_email_set(self) -> set[str]:
-        return {e.strip().lower() for e in self.demo_emails.split(",") if e.strip()}
+        return set(self.portal_passwords) | {e.strip().lower() for e in self.demo_emails.split(",") if e.strip()}
+
+    @property
+    def public_demo(self) -> bool:
+        return self.demo_mode and self.app_env.lower() == "production"
+
+    @property
+    def smtp_allowed(self) -> bool:
+        return bool(self.smtp_host) and not self.public_demo and (
+            not self.demo_mode or self.smtp_host in {"mailpit", "localhost", "127.0.0.1"}
+        )
+
+    def reserved_account(self, email: str) -> bool:
+        return email.lower() in self.demo_email_set or email.lower().endswith(".example")
+
+    def account_allowed(self, email: str) -> bool:
+        if self.app_env.lower() != "production":
+            return True
+        if self.public_demo:
+            return len(self.portal_passwords.get(email.lower(), "")) >= 16
+        return not self.reserved_account(email)
+
+    @property
+    def portal_passwords(self) -> dict[str, str]:
+        return {
+            "admin@billwise.com": self.demo_admin_password,
+            "staff@billwise.com": self.demo_staff_password,
+            "customer@billwise.com": self.demo_customer_password,
+        }
 
     # Seller / Business Details (for Invoices & PDFs)
     company_name: str = "BillWise Cloud Technologies"
@@ -48,6 +81,14 @@ class Settings(BaseSettings):
 
     # CORS (comma-separated origins for production frontend URLs)
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
+
+    @field_validator("app_env")
+    @classmethod
+    def validate_environment(cls, value: str) -> str:
+        value = value.strip().lower()
+        if value not in {"development", "test", "production"}:
+            raise ValueError("Expected development, test or production")
+        return value
 
     @field_validator("database_url", mode="before")
     @classmethod
@@ -76,6 +117,12 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
         if self.app_env.lower() == "production":
+            if self.public_demo and make_url(self.database_url).database != "billwise_demo":
+                raise ValueError("Public demo requires the isolated billwise_demo database")
+            if self.public_demo and not self.fake_gateway_mode:
+                raise ValueError("Public demos must use fake payments")
+            if self.smtp_allowed and not self.frontend_url.startswith("https://"):
+                raise ValueError("Production email requires an HTTPS FRONTEND_URL")
             insecure_jwt = (
                 "billwise-dev-super-secret-key",
                 "changeme",
@@ -87,14 +134,16 @@ class Settings(BaseSettings):
             if "billwise:billwise@localhost" in self.database_url:
                 raise ValueError("Production requires a non-default DATABASE_URL.")
             if not self.fake_gateway_mode and (
-                "placeholder" in self.razorpay_key_id
+                not all((self.razorpay_key_id, self.razorpay_key_secret, self.razorpay_webhook_secret))
+                or "placeholder" in self.razorpay_key_id
                 or "placeholder" in self.razorpay_key_secret
-                or self.razorpay_webhook_secret == "billwise_webhook_secret_key_12345"
+                or len(self.razorpay_webhook_secret) < 16
+                or self.razorpay_webhook_secret.startswith("billwise_webhook_")
             ):
                 raise ValueError("Production live gateway mode requires real Razorpay credentials and webhook secret.")
         return self
 
-    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore", hide_input_in_errors=True)
 
 
 settings = Settings()

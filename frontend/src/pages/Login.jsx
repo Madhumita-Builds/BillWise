@@ -16,7 +16,7 @@ import {
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  const showDemoLogin = import.meta.env.VITE_ENABLE_DEMO_LOGIN !== 'false';
+  const showDemoLogin = import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -44,21 +44,6 @@ export default function Login() {
           ? detail.map((d) => d.msg).join(', ')
           : detail || 'Invalid email or password.'
       );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleQuickLogin = async (quickEmail, quickPassword) => {
-    setEmail(quickEmail);
-    setPassword(quickPassword);
-    setError('');
-    setLoading(true);
-    try {
-      const claims = await login(quickEmail, quickPassword);
-      redirectByRole(claims?.role);
-    } catch (err) {
-      setError(err.response?.data?.detail || 'Login failed.');
     } finally {
       setLoading(false);
     }
@@ -195,14 +180,14 @@ export default function Login() {
               <>
                 <div className="flex items-center my-6 text-[#68736B] text-[11px] font-semibold uppercase tracking-wider">
                   <span className="flex-1 border-b border-[#DADFD8]" />
-                  <span className="px-3">Demo Environment Access</span>
+                  <span className="px-3">Demo email shortcuts</span>
                   <span className="flex-1 border-b border-[#DADFD8]" />
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
-                    onClick={() => handleQuickLogin('customer@billwise.com', 'customer123')}
+                    onClick={() => setEmail('customer@billwise.com')}
                     className="hf-btn-secondary flex items-center justify-center gap-1.5 py-2 px-2 text-xs cursor-pointer"
                   >
                     <UserCheck className="w-3.5 h-3.5 text-[#245B45]" />
@@ -210,7 +195,7 @@ export default function Login() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleQuickLogin('staff@billwise.com', 'staff123')}
+                    onClick={() => setEmail('staff@billwise.com')}
                     className="hf-btn-secondary flex items-center justify-center gap-1.5 py-2 px-2 text-xs cursor-pointer"
                   >
                     <Briefcase className="w-3.5 h-3.5 text-[#245B45]" />
@@ -218,7 +203,7 @@ export default function Login() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleQuickLogin('admin@billwise.com', 'admin123')}
+                    onClick={() => setEmail('admin@billwise.com')}
                     className="hf-btn-secondary flex items-center justify-center gap-1.5 py-2 px-2 text-xs cursor-pointer"
                   >
                     <ShieldCheck className="w-3.5 h-3.5 text-[#245B45]" />

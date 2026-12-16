@@ -118,7 +118,7 @@ async def login(
 async def refresh_token(data: TokenRefreshRequest, session: AsyncSession = Depends(get_db)):
     service = AuthService(session)
     try:
-        new_access = service.refresh_access_token(data.refresh_token)
+        new_access = await service.refresh_access_token(data.refresh_token)
         return {"access_token": new_access, "token_type": "bearer"}
     except InvalidTokenError as e:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
@@ -194,7 +194,7 @@ async def change_password(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
-    if current_user.email.lower() in settings.demo_email_set:
+    if settings.reserved_account(current_user.email):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Shared demo account passwords cannot be modified.",
@@ -224,7 +224,7 @@ async def forgot_password(
     """Issue a one-time hashed password reset token without revealing whether the email exists."""
     _check_rate_limit(request, "forgot_password", max_requests=5, window_sec=60)
     user = await UserRepository(session).get_by_email(data.email.lower())
-    if user and user.is_active and user.email.lower() not in settings.demo_email_set:
+    if user and user.is_active and not settings.reserved_account(user.email):
         raw_token = secrets.token_urlsafe(32)
         expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
         session.add(
@@ -235,13 +235,12 @@ async def forgot_password(
                 expires_at=expires_at,
             )
         )
-        await NotificationService(session).log_and_dispatch(
+        await NotificationService(session).commit_auth_email(
             recipient_email=user.email,
             subject="BillWise Password Reset Request",
             event_type="auth.password_reset",
             details={"reset_token": raw_token, "expires_minutes": 30},
         )
-        await session.commit()
     return {
         "message": "If an active account matches that email, a password reset token has been dispatched."
     }
@@ -257,7 +256,7 @@ async def reset_password(
     token_hash = _hash_token(data.token)
     auth_token = (
         await session.execute(
-            select(AuthToken).where(
+            select(AuthToken).with_for_update().where(
                 AuthToken.token_hash == token_hash,
                 AuthToken.purpose == "reset_password",
             )
@@ -266,7 +265,7 @@ async def reset_password(
     if (
         not auth_token
         or auth_token.consumed_at is not None
-        or auth_token.expires_at < now
+        or auth_token.expires_at <= datetime.now(timezone.utc)
     ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -276,7 +275,7 @@ async def reset_password(
     user = await session.get(User, auth_token.user_id)
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Account is unavailable.")
-    if user.email.lower() in settings.demo_email_set:
+    if settings.reserved_account(user.email):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Shared demo account passwords cannot be modified.",
@@ -314,13 +313,12 @@ async def resend_verification(
             expires_at=expires_at,
         )
     )
-    await NotificationService(session).log_and_dispatch(
+    await NotificationService(session).commit_auth_email(
         recipient_email=current_user.email,
         subject="Verify your BillWise Email",
         event_type="auth.email_verification",
         details={"verification_token": raw_token, "expires_hours": 24},
     )
-    await session.commit()
     return {"message": "Verification email dispatched."}
 
 
@@ -333,7 +331,7 @@ async def verify_email(
     token_hash = _hash_token(data.token)
     auth_token = (
         await session.execute(
-            select(AuthToken).where(
+            select(AuthToken).with_for_update().where(
                 AuthToken.token_hash == token_hash,
                 AuthToken.purpose == "verify_email",
             )
@@ -342,7 +340,7 @@ async def verify_email(
     if (
         not auth_token
         or auth_token.consumed_at is not None
-        or auth_token.expires_at < now
+        or auth_token.expires_at <= datetime.now(timezone.utc)
     ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
