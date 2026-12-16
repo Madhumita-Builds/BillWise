@@ -1,3 +1,6 @@
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 import jwt
 
@@ -10,6 +13,7 @@ from app.core.security import (
 )
 from app.models import Customer, User
 from app.models.enums import UserRole
+from app.models.system import AuthToken
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import TokenResponse, UserRegisterRequest
 from app.services.notification_service import NotificationService
@@ -64,6 +68,23 @@ class AuthService:
             subject="Welcome to BillWise!",
             event_type="user.registered",
             details={"name": data.name},
+        )
+
+        # Issue one-time email verification token so newly registered users receive it automatically
+        raw_verify_token = secrets.token_urlsafe(32)
+        self.session.add(
+            AuthToken(
+                user_id=user.id,
+                token_hash=hashlib.sha256(raw_verify_token.encode("utf-8")).hexdigest(),
+                purpose="verify_email",
+                expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+            )
+        )
+        await NotificationService(self.session).log_and_dispatch(
+            recipient_email=user.email,
+            subject="Verify your BillWise email address",
+            event_type="auth.email_verification",
+            details={"verification_token": raw_verify_token, "expires_hours": 24},
         )
 
         await self.session.commit()

@@ -243,7 +243,7 @@ async def forgot_password(
         )
         await session.commit()
     return {
-        "message": "If an active account matches that email, a password reset link has been dispatched."
+        "message": "If an active account matches that email, a password reset token has been dispatched."
     }
 
 

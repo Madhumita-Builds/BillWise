@@ -249,3 +249,84 @@ async def test_demo_mode_blocks_external_smtp_dispatch(monkeypatch):
         )
         assert notif.status == NotificationStatus.MOCKED
         await session.rollback()
+
+
+@pytest.mark.anyio
+async def test_mid_cycle_downgrade_records_credit_adjustment():
+    from datetime import datetime, timedelta, timezone
+    from app.models import Plan, Product, Subscription
+    from app.models.enums import BillingInterval, SubscriptionStatus
+    from app.services.subscription_service import SubscriptionService
+
+    async with SessionLocal() as session:
+        user = User(
+            email=f"down-{uuid.uuid4().hex[:8]}@example.com",
+            hashed_password=hash_password("TestPass123!"),
+            role=UserRole.CUSTOMER,
+            is_active=True,
+        )
+        session.add(user)
+        await session.flush()
+
+        customer = Customer(user_id=user.id, name="Downgrade Tester")
+        session.add(customer)
+        await session.flush()
+
+        product = Product(
+            code=f"prod-{uuid.uuid4().hex[:6]}",
+            name=f"Prod-{uuid.uuid4().hex[:6]}",
+            is_active=True,
+        )
+        session.add(product)
+        await session.flush()
+
+        high_plan = Plan(
+            product_id=product.id,
+            code=f"high-{uuid.uuid4().hex[:6]}",
+            name="Enterprise Test",
+            price_minor=1499900,
+            currency="INR",
+            billing_interval=BillingInterval.MONTHLY,
+            is_active=True,
+        )
+        low_plan = Plan(
+            product_id=product.id,
+            code=f"low-{uuid.uuid4().hex[:6]}",
+            name="Business Test",
+            price_minor=499900,
+            currency="INR",
+            billing_interval=BillingInterval.MONTHLY,
+            is_active=True,
+        )
+        session.add_all([high_plan, low_plan])
+        await session.flush()
+
+        now = datetime.now(timezone.utc)
+        sub = Subscription(
+            customer_id=customer.id,
+            plan_id=high_plan.id,
+            status=SubscriptionStatus.ACTIVE,
+            current_period_start=now - timedelta(days=10),
+            current_period_end=now + timedelta(days=20),
+        )
+        session.add(sub)
+        await session.commit()
+
+        updated_sub, inv = await SubscriptionService(session).change_plan(
+            sub.id, low_plan.code, effective_at=now, actor_user_id=user.id
+        )
+        assert updated_sub.plan_id == low_plan.id
+        assert inv is not None
+        assert inv.total_minor == 0
+        assert inv.status == InvoiceStatus.PAID
+
+        credit_entries = (
+            await session.execute(
+                select(LedgerEntry).where(
+                    LedgerEntry.invoice_id == inv.id,
+                    LedgerEntry.entry_type == LedgerEntryType.CREDIT_ADJUSTMENT,
+                )
+            )
+        ).scalars().all()
+        assert len(credit_entries) == 1
+        assert credit_entries[0].amount_minor < 0

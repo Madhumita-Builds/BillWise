@@ -22,7 +22,7 @@ router = APIRouter(
 
 class CustomerCreateRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=6)
+    password: str = Field(min_length=8)
     name: str = Field(min_length=2, max_length=255)
     phone: str | None = None
     company_name: str | None = None
