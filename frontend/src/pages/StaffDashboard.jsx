@@ -488,7 +488,7 @@ export default function StaffDashboard() {
                   onClick={() => setTab('invoices')}
                   className="text-xs font-semibold text-[#245B45] hover:underline cursor-pointer"
                 >
-                  View all ({invoices.length})
+                  View all ({overview.total_invoices ?? invoices.length})
                 </button>
               </div>
               <div className="divide-y divide-[#DADFD8]">
@@ -557,8 +557,8 @@ export default function StaffDashboard() {
                 id="staff-cust-pw"
                 type="password"
                 required
-                minLength={6}
-                placeholder="Min 6 characters"
+                minLength={8}
+                placeholder="Min 8 characters"
                 value={newCust.password}
                 onChange={(e) => setNewCust({ ...newCust, password: e.target.value })}
                 className="hf-input w-full px-3 py-2 text-sm"
@@ -838,7 +838,7 @@ export default function StaffDashboard() {
           <div className="lg:col-span-8 hf-table-wrap">
             <div className="px-5 py-4 border-b border-[#DADFD8] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <h2 className="font-display font-semibold text-base text-[#202923]">
-                Invoices ({invoices.length})
+                Invoices ({overview.total_invoices ?? invoices.length})
               </h2>
               <div className="flex items-center gap-2">
                 <input

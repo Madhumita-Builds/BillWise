@@ -199,7 +199,7 @@ export default function LandingPage() {
                         Pro Cloud Plan
                       </span>
                       <span className="text-xs text-[#236443] font-medium mt-0.5 block">
-                        ₹2,999 / month · Active
+                        ₹1,499 / month · Active
                       </span>
                     </div>
                     <div className="bg-white border border-[#DADFD8] rounded-lg p-3.5">
@@ -207,7 +207,7 @@ export default function LandingPage() {
                         Outstanding Balance
                       </span>
                       <span className="font-display tabular-nums text-base font-semibold text-[#202923] mt-1 block">
-                        ₹1,684.94
+                        ₹591.94
                       </span>
                       <span className="text-xs text-[#94601E] font-medium mt-0.5 block">
                         1 partially paid invoice
@@ -420,27 +420,27 @@ export default function LandingPage() {
               <div className="space-y-2.5 text-sm">
                 <div className="flex justify-between text-[#526157]">
                   <span>Pro Cloud Plan (Monthly)</span>
-                  <span className="tabular-nums font-medium text-[#202923]">₹2,999.00</span>
+                  <span className="tabular-nums font-medium text-[#202923]">₹1,499.00</span>
                 </div>
                 <div className="flex justify-between text-[#236443]">
                   <span>Coupon Discount (SAVE10)</span>
-                  <span className="tabular-nums font-medium">-₹299.90</span>
+                  <span className="tabular-nums font-medium">-₹149.90</span>
                 </div>
                 <div className="flex justify-between text-[#526157]">
                   <span>GST (18%)</span>
-                  <span className="tabular-nums font-medium text-[#202923]">₹485.84</span>
+                  <span className="tabular-nums font-medium text-[#202923]">₹242.84</span>
                 </div>
                 <div className="border-t border-[#DADFD8] pt-3 flex justify-between font-semibold text-[#202923]">
                   <span>Total Invoice Amount</span>
-                  <span className="tabular-nums">₹3,184.94</span>
+                  <span className="tabular-nums">₹1,591.94</span>
                 </div>
                 <div className="flex justify-between text-xs text-[#526157]">
                   <span>Paid (Simulated Checkout)</span>
-                  <span className="tabular-nums font-medium text-[#236443]">₹1,500.00</span>
+                  <span className="tabular-nums font-medium text-[#236443]">₹1,000.00</span>
                 </div>
                 <div className="flex justify-between text-xs font-semibold text-[#94601E]">
                   <span>Outstanding Balance</span>
-                  <span className="tabular-nums">₹1,684.94</span>
+                  <span className="tabular-nums">₹591.94</span>
                 </div>
               </div>
             </div>

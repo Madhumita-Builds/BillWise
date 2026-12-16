@@ -62,9 +62,16 @@ export default function AdminDashboard() {
   const [newPlan, setNewPlan] = useState({
     code: '',
     name: '',
+    description: '',
+    is_active: true,
     price_rupees: '',
     billing_interval: 'monthly',
-    features_text: '',
+    trial_days: '0',
+    max_servers: '3',
+    max_vcpus: '6',
+    max_ram_gb: '12',
+    load_balancer_allowed: false,
+    highlights_text: '',
   });
   const [newCoupon, setNewCoupon] = useState({
     code: '',
@@ -76,6 +83,8 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [triggeringJob, setTriggeringJob] = useState('');
   const [jobResult, setJobResult] = useState('');
+  const [editingPlan, setEditingPlan] = useState(null);
+  const [savingPlan, setSavingPlan] = useState(false);
 
   const fetchAdminData = async () => {
     try {
@@ -135,25 +144,41 @@ export default function AdminDashboard() {
   const handleCreatePlan = async (e) => {
     e.preventDefault();
     try {
-      const featuresList = newPlan.features_text
-        ? newPlan.features_text
+      const highlightsList = newPlan.highlights_text
+        ? newPlan.highlights_text
             .split(',')
             .map((s) => s.trim())
             .filter(Boolean)
-        : null;
+        : [];
       await api.post('/catalog/plans', {
         code: newPlan.code,
         name: newPlan.name,
+        description: newPlan.description.trim() || null,
+        is_active: newPlan.is_active,
         price_minor: Math.round(Number(newPlan.price_rupees) * 100),
         billing_interval: newPlan.billing_interval,
-        features: featuresList,
+        trial_days: Math.max(0, parseInt(newPlan.trial_days || '0', 10)),
+        entitlements: {
+          max_servers: Math.max(0, parseInt(newPlan.max_servers || '0', 10)),
+          max_vcpus: Math.max(0, parseInt(newPlan.max_vcpus || '0', 10)),
+          max_ram_gb: Math.max(0, parseInt(newPlan.max_ram_gb || '0', 10)),
+          load_balancer_allowed: Boolean(newPlan.load_balancer_allowed),
+        },
+        highlights: highlightsList,
       });
       setNewPlan({
         code: '',
         name: '',
+        description: '',
+        is_active: true,
         price_rupees: '',
         billing_interval: 'monthly',
-        features_text: '',
+        trial_days: '0',
+        max_servers: '3',
+        max_vcpus: '6',
+        max_ram_gb: '12',
+        load_balancer_allowed: false,
+        highlights_text: '',
       });
       setJobResult('Plan created.');
       fetchAdminData();
@@ -184,6 +209,63 @@ export default function AdminDashboard() {
       fetchAdminData();
     } catch (err) {
       setJobResult(err.response?.data?.detail || 'Failed to update plan.');
+    }
+  };
+
+  const openEditPlan = (plan) => {
+    const ent = plan.entitlements || {};
+    const highlightsText = Array.isArray(plan.highlights)
+      ? plan.highlights.join(', ')
+      : '';
+    setEditingPlan({
+      id: plan.id,
+      code: plan.code,
+      name: plan.name || '',
+      description: plan.description || '',
+      price_rupees: String((plan.price_minor ?? 0) / 100),
+      billing_interval: plan.billing_interval || 'monthly',
+      trial_days: String(plan.trial_days ?? 0),
+      max_servers: String(ent.max_servers ?? 1),
+      max_vcpus: String(ent.max_vcpus ?? 1),
+      max_ram_gb: String(ent.max_ram_gb ?? 2),
+      load_balancer_allowed: Boolean(ent.load_balancer_allowed),
+      highlights_text: highlightsText,
+      is_active: plan.is_active !== false,
+    });
+  };
+
+  const handleUpdatePlan = async (e) => {
+    e.preventDefault();
+    if (!editingPlan) return;
+    setSavingPlan(true);
+    try {
+      const highlightsList = editingPlan.highlights_text
+        ? editingPlan.highlights_text
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+      await api.patch(`/catalog/plans/${editingPlan.id}`, {
+        name: editingPlan.name.trim(),
+        description: editingPlan.description.trim() || null,
+        price_minor: Math.round(Number(editingPlan.price_rupees) * 100),
+        trial_days: Math.max(0, parseInt(editingPlan.trial_days || '0', 10)),
+        entitlements: {
+          max_servers: Math.max(0, parseInt(editingPlan.max_servers || '0', 10)),
+          max_vcpus: Math.max(0, parseInt(editingPlan.max_vcpus || '0', 10)),
+          max_ram_gb: Math.max(0, parseInt(editingPlan.max_ram_gb || '0', 10)),
+          load_balancer_allowed: Boolean(editingPlan.load_balancer_allowed),
+        },
+        highlights: highlightsList,
+        is_active: editingPlan.is_active,
+      });
+      setJobResult(`Plan "${editingPlan.name.trim()}" updated.`);
+      setEditingPlan(null);
+      fetchAdminData();
+    } catch (err) {
+      setJobResult(err.response?.data?.detail || 'Failed to update plan.');
+    } finally {
+      setSavingPlan(false);
     }
   };
 
@@ -920,78 +1002,201 @@ export default function AdminDashboard() {
       {adminTab === 'catalog' && (
         <div className="space-y-6 hf-fade-in">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <form onSubmit={handleCreatePlan} className="hf-card p-5 space-y-3">
+            <form onSubmit={handleCreatePlan} className="hf-card p-5 space-y-4">
               <h2 className="font-display font-semibold text-[#202923] text-sm">Create Plan</h2>
-              <div>
-                <label htmlFor="adm-plan-code" className="block text-xs font-medium text-[#526157] mb-1">
-                  Plan Code <span className="text-[#A33C35]">*</span>
+
+              {/* Basic Information */}
+              <div className="space-y-2.5 pt-1">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#68736B]">
+                  Basic Information
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="adm-plan-code" className="block text-xs font-medium text-[#526157] mb-1">
+                      Plan Code <span className="text-[#A33C35]">*</span>
+                    </label>
+                    <input
+                      id="adm-plan-code"
+                      type="text"
+                      required
+                      minLength={2}
+                      placeholder="e.g. growth"
+                      value={newPlan.code}
+                      onChange={(e) => setNewPlan({ ...newPlan, code: e.target.value })}
+                      className="hf-input w-full px-3 py-2 text-sm font-mono-num"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="adm-plan-name" className="block text-xs font-medium text-[#526157] mb-1">
+                      Display Name <span className="text-[#A33C35]">*</span>
+                    </label>
+                    <input
+                      id="adm-plan-name"
+                      type="text"
+                      required
+                      minLength={2}
+                      placeholder="e.g. Growth"
+                      value={newPlan.name}
+                      onChange={(e) => setNewPlan({ ...newPlan, name: e.target.value })}
+                      className="hf-input w-full px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="adm-plan-desc" className="block text-xs font-medium text-[#526157] mb-1">
+                    Description
+                  </label>
+                  <input
+                    id="adm-plan-desc"
+                    type="text"
+                    placeholder="Concise summary for pricing cards"
+                    value={newPlan.description}
+                    onChange={(e) => setNewPlan({ ...newPlan, description: e.target.value })}
+                    className="hf-input w-full px-3 py-2 text-sm"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs text-[#526157] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newPlan.is_active}
+                    onChange={(e) => setNewPlan({ ...newPlan, is_active: e.target.checked })}
+                    className="accent-[#245B45]"
+                  />
+                  <span>Visible in public catalog</span>
                 </label>
-                <input
-                  id="adm-plan-code"
-                  type="text"
-                  required
-                  placeholder="e.g. growth"
-                  value={newPlan.code}
-                  onChange={(e) => setNewPlan({ ...newPlan, code: e.target.value })}
-                  className="hf-input w-full px-3 py-2 text-sm font-mono-num"
-                />
               </div>
-              <div>
-                <label htmlFor="adm-plan-name" className="block text-xs font-medium text-[#526157] mb-1">
-                  Display Name <span className="text-[#A33C35]">*</span>
+
+              {/* Pricing & Billing */}
+              <div className="space-y-2.5 pt-2 border-t border-[#DADFD8]">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#68736B]">
+                  Pricing &amp; Billing
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label htmlFor="adm-plan-price" className="block text-xs font-medium text-[#526157] mb-1">
+                      Price (INR) <span className="text-[#A33C35]">*</span>
+                    </label>
+                    <input
+                      id="adm-plan-price"
+                      type="number"
+                      required
+                      min="0"
+                      step="0.01"
+                      placeholder="799"
+                      value={newPlan.price_rupees}
+                      onChange={(e) => setNewPlan({ ...newPlan, price_rupees: e.target.value })}
+                      className="hf-input w-full px-3 py-2 text-sm tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="adm-plan-int" className="block text-xs font-medium text-[#526157] mb-1">
+                      Interval
+                    </label>
+                    <select
+                      id="adm-plan-int"
+                      value={newPlan.billing_interval}
+                      onChange={(e) => setNewPlan({ ...newPlan, billing_interval: e.target.value })}
+                      className="hf-input w-full px-2.5 py-2 text-sm"
+                    >
+                      <option value="monthly">Monthly</option>
+                      <option value="yearly">Yearly</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="adm-plan-trial" className="block text-xs font-medium text-[#526157] mb-1">
+                      Trial (Days)
+                    </label>
+                    <input
+                      id="adm-plan-trial"
+                      type="number"
+                      min="0"
+                      max="365"
+                      value={newPlan.trial_days}
+                      onChange={(e) => setNewPlan({ ...newPlan, trial_days: e.target.value })}
+                      className="hf-input w-full px-3 py-2 text-sm tabular-nums"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Cloud Resource Entitlements */}
+              <div className="space-y-2.5 pt-2 border-t border-[#DADFD8]">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#68736B]">
+                  Cloud Resource Entitlements
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label htmlFor="adm-plan-srv" className="block text-xs font-medium text-[#526157] mb-1">
+                      Max Servers
+                    </label>
+                    <input
+                      id="adm-plan-srv"
+                      type="number"
+                      required
+                      min="0"
+                      max="1000"
+                      value={newPlan.max_servers}
+                      onChange={(e) => setNewPlan({ ...newPlan, max_servers: e.target.value })}
+                      className="hf-input w-full px-3 py-2 text-sm tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="adm-plan-vcpu" className="block text-xs font-medium text-[#526157] mb-1">
+                      Total vCPUs
+                    </label>
+                    <input
+                      id="adm-plan-vcpu"
+                      type="number"
+                      required
+                      min="0"
+                      max="10000"
+                      value={newPlan.max_vcpus}
+                      onChange={(e) => setNewPlan({ ...newPlan, max_vcpus: e.target.value })}
+                      className="hf-input w-full px-3 py-2 text-sm tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="adm-plan-ram" className="block text-xs font-medium text-[#526157] mb-1">
+                      Total RAM (GB)
+                    </label>
+                    <input
+                      id="adm-plan-ram"
+                      type="number"
+                      required
+                      min="0"
+                      max="100000"
+                      value={newPlan.max_ram_gb}
+                      onChange={(e) => setNewPlan({ ...newPlan, max_ram_gb: e.target.value })}
+                      className="hf-input w-full px-3 py-2 text-sm tabular-nums"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-[#526157] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newPlan.load_balancer_allowed}
+                    onChange={(e) =>
+                      setNewPlan({ ...newPlan, load_balancer_allowed: e.target.checked })
+                    }
+                    className="accent-[#245B45]"
+                  />
+                  <span>Load Balancers Enabled</span>
                 </label>
-                <input
-                  id="adm-plan-name"
-                  type="text"
-                  required
-                  placeholder="e.g. Growth"
-                  value={newPlan.name}
-                  onChange={(e) => setNewPlan({ ...newPlan, name: e.target.value })}
-                  className="hf-input w-full px-3 py-2 text-sm"
-                />
+                <div>
+                  <label htmlFor="adm-plan-feat" className="block text-xs font-medium text-[#526157] mb-1">
+                    Optional Marketing Highlights (comma-separated)
+                  </label>
+                  <input
+                    id="adm-plan-feat"
+                    type="text"
+                    placeholder="e.g. Priority Email Support, 99.9% SLA"
+                    value={newPlan.highlights_text}
+                    onChange={(e) => setNewPlan({ ...newPlan, highlights_text: e.target.value })}
+                    className="hf-input w-full px-3 py-2 text-sm"
+                  />
+                </div>
               </div>
-              <div>
-                <label htmlFor="adm-plan-price" className="block text-xs font-medium text-[#526157] mb-1">
-                  Price (INR) <span className="text-[#A33C35]">*</span>
-                </label>
-                <input
-                  id="adm-plan-price"
-                  type="number"
-                  required
-                  min="0"
-                  placeholder="0"
-                  value={newPlan.price_rupees}
-                  onChange={(e) => setNewPlan({ ...newPlan, price_rupees: e.target.value })}
-                  className="hf-input w-full px-3 py-2 text-sm tabular-nums"
-                />
-              </div>
-              <div>
-                <label htmlFor="adm-plan-int" className="block text-xs font-medium text-[#526157] mb-1">
-                  Billing Interval
-                </label>
-                <select
-                  id="adm-plan-int"
-                  value={newPlan.billing_interval}
-                  onChange={(e) => setNewPlan({ ...newPlan, billing_interval: e.target.value })}
-                  className="hf-input w-full px-3 py-2 text-sm"
-                >
-                  <option value="monthly">Monthly</option>
-                  <option value="yearly">Yearly</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="adm-plan-feat" className="block text-xs font-medium text-[#526157] mb-1">
-                  Entitlements &amp; Features (comma-separated)
-                </label>
-                <input
-                  id="adm-plan-feat"
-                  type="text"
-                  placeholder="e.g. 10 Cloud Servers, 16 vCPU Quota, Load Balancers Unlocked"
-                  value={newPlan.features_text}
-                  onChange={(e) => setNewPlan({ ...newPlan, features_text: e.target.value })}
-                  className="hf-input w-full px-3 py-2 text-sm"
-                />
-              </div>
+
               <button type="submit" className="hf-btn-primary w-full py-2 text-xs cursor-pointer">
                 Add Plan
               </button>
@@ -1108,19 +1313,40 @@ export default function AdminDashboard() {
                   <th className="px-5 py-3">Code</th>
                   <th className="px-5 py-3 text-right">Price</th>
                   <th className="px-5 py-3">Interval</th>
+                  <th className="px-5 py-3">Cloud Quotas</th>
                   <th className="px-5 py-3 text-right">Status / Action</th>
                 </tr>
               </thead>
               <tbody>
                 {plans.map((pl) => (
                   <tr key={pl.id} className="hf-table-row">
-                    <td className="px-5 py-3.5 font-medium text-[#202923]">{pl.name}</td>
+                    <td className="px-5 py-3.5 font-medium text-[#202923]">
+                      {pl.name}
+                      {!pl.is_active && (
+                        <span className="ml-2 hf-badge hf-badge-neutral">Hidden</span>
+                      )}
+                      {pl.is_archived && (
+                        <span className="ml-2 hf-badge hf-badge-warning">Archived</span>
+                      )}
+                    </td>
                     <td className="px-5 py-3.5 font-mono-num text-xs text-[#526157]">{pl.code}</td>
                     <td className="px-5 py-3.5 text-right font-semibold tabular-nums text-[#202923]">
                       ₹{(pl.price_minor / 100).toLocaleString('en-IN')}
                     </td>
                     <td className="px-5 py-3.5 capitalize text-[#526157]">{pl.billing_interval}</td>
-                    <td className="px-5 py-3.5 text-right">
+                    <td className="px-5 py-3.5 text-xs text-[#526157] tabular-nums">
+                      {pl.entitlements
+                        ? `${pl.entitlements.max_servers} srv · ${pl.entitlements.max_vcpus} vCPU · ${pl.entitlements.max_ram_gb} GB · ${pl.entitlements.load_balancer_allowed ? 'LB' : 'No LB'}`
+                        : '—'}
+                    </td>
+                    <td className="px-5 py-3.5 text-right space-x-3">
+                      <button
+                        type="button"
+                        onClick={() => openEditPlan(pl)}
+                        className="text-xs font-semibold text-[#202923] hover:text-[#245B45] hover:underline cursor-pointer"
+                      >
+                        Edit
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleArchivePlan(pl)}
@@ -1165,8 +1391,8 @@ export default function AdminDashboard() {
                 id="adm-staff-pw"
                 type="password"
                 required
-                minLength={6}
-                placeholder="Min 6 characters"
+                minLength={8}
+                placeholder="Min 8 characters"
                 value={newStaff.password}
                 onChange={(e) => setNewStaff({ ...newStaff, password: e.target.value })}
                 className="hf-input w-full px-3 py-2 text-sm"
@@ -1333,6 +1559,215 @@ export default function AdminDashboard() {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {editingPlan && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#142E25]/55 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-plan-title"
+        >
+          <form
+            onSubmit={handleUpdatePlan}
+            className="hf-modal max-w-xl w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto hf-fade-in"
+          >
+            <div className="flex items-center justify-between border-b border-[#DADFD8] pb-3">
+              <div>
+                <h3
+                  id="edit-plan-title"
+                  className="font-display font-semibold text-base text-[#202923]"
+                >
+                  Edit Plan
+                </h3>
+                <p className="text-xs text-[#526157] font-mono-num mt-0.5">
+                  Code: {editingPlan.code} (locked) · Interval: {editingPlan.billing_interval} (locked)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingPlan(null)}
+                className="text-xs font-semibold text-[#526157] hover:text-[#202923] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            {/* Basic Information */}
+            <div className="space-y-2.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#68736B]">
+                Basic Information
+              </p>
+              <div>
+                <label htmlFor="edit-plan-name" className="block text-xs font-medium text-[#526157] mb-1">
+                  Display Name <span className="text-[#A33C35]">*</span>
+                </label>
+                <input
+                  id="edit-plan-name"
+                  type="text"
+                  required
+                  minLength={2}
+                  value={editingPlan.name}
+                  onChange={(e) => setEditingPlan({ ...editingPlan, name: e.target.value })}
+                  className="hf-input w-full px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-plan-desc" className="block text-xs font-medium text-[#526157] mb-1">
+                  Description
+                </label>
+                <input
+                  id="edit-plan-desc"
+                  type="text"
+                  value={editingPlan.description}
+                  onChange={(e) => setEditingPlan({ ...editingPlan, description: e.target.value })}
+                  className="hf-input w-full px-3 py-2 text-sm"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-xs text-[#526157] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editingPlan.is_active}
+                  onChange={(e) => setEditingPlan({ ...editingPlan, is_active: e.target.checked })}
+                  className="accent-[#245B45]"
+                />
+                <span>Plan is active and visible in public catalog</span>
+              </label>
+            </div>
+
+            {/* Pricing & Billing */}
+            <div className="space-y-2.5 pt-2 border-t border-[#DADFD8]">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#68736B]">
+                Pricing &amp; Billing
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="edit-plan-price" className="block text-xs font-medium text-[#526157] mb-1">
+                    Price (INR) <span className="text-[#A33C35]">*</span>
+                  </label>
+                  <input
+                    id="edit-plan-price"
+                    type="number"
+                    required
+                    min="0"
+                    step="0.01"
+                    value={editingPlan.price_rupees}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, price_rupees: e.target.value })}
+                    className="hf-input w-full px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-plan-trial" className="block text-xs font-medium text-[#526157] mb-1">
+                    Trial Duration (Days)
+                  </label>
+                  <input
+                    id="edit-plan-trial"
+                    type="number"
+                    min="0"
+                    max="365"
+                    value={editingPlan.trial_days}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, trial_days: e.target.value })}
+                    className="hf-input w-full px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Cloud Resource Entitlements */}
+            <div className="space-y-2.5 pt-2 border-t border-[#DADFD8]">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#68736B]">
+                Cloud Resource Entitlements
+              </p>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label htmlFor="edit-plan-srv" className="block text-xs font-medium text-[#526157] mb-1">
+                    Max Servers
+                  </label>
+                  <input
+                    id="edit-plan-srv"
+                    type="number"
+                    required
+                    min="0"
+                    max="1000"
+                    value={editingPlan.max_servers}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, max_servers: e.target.value })}
+                    className="hf-input w-full px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-plan-vcpu" className="block text-xs font-medium text-[#526157] mb-1">
+                    Total vCPUs
+                  </label>
+                  <input
+                    id="edit-plan-vcpu"
+                    type="number"
+                    required
+                    min="0"
+                    max="10000"
+                    value={editingPlan.max_vcpus}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, max_vcpus: e.target.value })}
+                    className="hf-input w-full px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-plan-ram" className="block text-xs font-medium text-[#526157] mb-1">
+                    Total RAM (GB)
+                  </label>
+                  <input
+                    id="edit-plan-ram"
+                    type="number"
+                    required
+                    min="0"
+                    max="100000"
+                    value={editingPlan.max_ram_gb}
+                    onChange={(e) => setEditingPlan({ ...editingPlan, max_ram_gb: e.target.value })}
+                    className="hf-input w-full px-3 py-2 text-sm tabular-nums"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-[#526157] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editingPlan.load_balancer_allowed}
+                  onChange={(e) =>
+                    setEditingPlan({ ...editingPlan, load_balancer_allowed: e.target.checked })
+                  }
+                  className="accent-[#245B45]"
+                />
+                <span>Load Balancers Enabled</span>
+              </label>
+              <div>
+                <label htmlFor="edit-plan-feat" className="block text-xs font-medium text-[#526157] mb-1">
+                  Optional Marketing Highlights (comma-separated)
+                </label>
+                <input
+                  id="edit-plan-feat"
+                  type="text"
+                  value={editingPlan.highlights_text}
+                  onChange={(e) => setEditingPlan({ ...editingPlan, highlights_text: e.target.value })}
+                  className="hf-input w-full px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="sticky bottom-0 bg-white flex justify-end gap-2 pt-3 pb-1 border-t border-[#DADFD8]">
+              <button
+                type="button"
+                onClick={() => setEditingPlan(null)}
+                className="hf-btn-secondary px-4 py-2 text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingPlan}
+                className="hf-btn-primary px-4 py-2 text-xs cursor-pointer disabled:opacity-60"
+              >
+                {savingPlan ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </DashboardShell>

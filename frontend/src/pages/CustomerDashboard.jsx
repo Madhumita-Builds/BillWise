@@ -365,11 +365,25 @@ export default function CustomerDashboard() {
                 {subscription?.plan?.name || 'No Active Plan'}
               </div>
               <p className="text-xs text-[#68736B] mt-1 tabular-nums">
-                {subscription
-                  ? `₹${((subscription.plan?.price_minor || 0) / 100).toLocaleString('en-IN')}/${
-                      subscription.plan?.billing_interval === 'yearly' ? 'yr' : 'mo'
-                    }`
-                  : 'Choose a plan to get started'}
+                {subscription ? (
+                  <>
+                    ₹
+                    {(
+                      ((subscription.agreed_price_minor ?? subscription.plan?.price_minor ?? 0) / 100)
+                    ).toLocaleString('en-IN')}
+                    /{subscription.plan?.billing_interval === 'yearly' ? 'yr' : 'mo'}
+                    {subscription.agreed_price_minor != null &&
+                      subscription.plan?.price_minor != null &&
+                      subscription.agreed_price_minor !== subscription.plan.price_minor && (
+                        <span className="block text-[11px] text-[#236443]">
+                          Agreed rate (Catalog: ₹
+                          {(subscription.plan.price_minor / 100).toLocaleString('en-IN')})
+                        </span>
+                      )}
+                  </>
+                ) : (
+                  'Choose a plan to get started'
+                )}
               </p>
             </div>
 
@@ -499,7 +513,8 @@ export default function CustomerDashboard() {
                 <div className="flex justify-between py-1.5 border-b border-[#DADFD8]">
                   <span className="text-[#526157]">Allocated Compute</span>
                   <span className="font-semibold tabular-nums text-[#202923]">
-                    {cloudData?.usage?.total_vcpus || 0} vCPUs · {cloudData?.usage?.total_ram_gb || 0} GB RAM
+                    {cloudData?.usage?.total_vcpus || 0} / {cloudData?.limits?.max_vcpus ?? cloudData?.limits?.max_vcpus_per_server ?? 1} vCPUs ·{' '}
+                    {cloudData?.usage?.total_ram_gb || 0} / {cloudData?.limits?.max_ram_gb ?? cloudData?.limits?.max_ram_per_server ?? 2} GB RAM
                   </span>
                 </div>
                 <div className="flex justify-between py-1.5">
@@ -927,6 +942,19 @@ export default function CustomerDashboard() {
             </div>
           )}
 
+          {cloudData?.over_quota && (
+            <div className="bg-[#FBF0DB] border border-[#E5C98E] rounded-lg p-4 text-xs text-[#94601E] space-y-1">
+              <p className="font-semibold">
+                Account Over Quota — Existing resources are preserved, but new provisioning is blocked until usage is within plan limits or you upgrade.
+              </p>
+              <ul className="list-disc pl-5 space-y-0.5">
+                {(cloudData.over_quota_reasons || []).map((r, i) => (
+                  <li key={i}>{r}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* Quota & Feature Gating Metrics Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="hf-card p-5 space-y-1.5">
@@ -948,11 +976,15 @@ export default function CustomerDashboard() {
                 <Cpu className="w-4 h-4 text-[#245B45]" />
               </div>
               <div className="font-display tabular-nums text-2xl font-semibold text-[#202923]">
-                {cloudData?.usage?.total_vcpus || 0}{' '}
+                {cloudData?.usage?.total_vcpus || 0} / {cloudData?.limits?.max_vcpus ?? cloudData?.limits?.max_vcpus_per_server ?? 1}{' '}
                 <span className="text-xs font-normal text-[#526157]">vCPUs</span>
               </div>
               <p className="text-xs text-[#68736B]">
-                RAM: <strong className="text-[#202923]">{cloudData?.usage?.total_ram_gb || 0} GB</strong> total
+                RAM:{' '}
+                <strong className="text-[#202923]">
+                  {cloudData?.usage?.total_ram_gb || 0} / {cloudData?.limits?.max_ram_gb ?? cloudData?.limits?.max_ram_per_server ?? 2} GB
+                </strong>{' '}
+                total
               </p>
             </div>
 
@@ -1166,13 +1198,13 @@ export default function CustomerDashboard() {
                     htmlFor="srv-vcpus"
                     className="block text-xs font-semibold text-[#202923] mb-1.5"
                   >
-                    vCPUs (Max {cloudData?.limits?.max_vcpus_per_server || 2})
+                    vCPUs (Plan Quota {cloudData?.limits?.max_vcpus ?? cloudData?.limits?.max_vcpus_per_server ?? 2})
                   </label>
                   <input
                     id="srv-vcpus"
                     type="number"
                     min="1"
-                    max={cloudData?.limits?.max_vcpus_per_server || 2}
+                    max={cloudData?.limits?.max_vcpus ?? cloudData?.limits?.max_vcpus_per_server ?? 2}
                     value={serverForm.vcpus}
                     onChange={(e) =>
                       setServerForm({ ...serverForm, vcpus: parseInt(e.target.value, 10) || 1 })
@@ -1186,13 +1218,13 @@ export default function CustomerDashboard() {
                     htmlFor="srv-ram"
                     className="block text-xs font-semibold text-[#202923] mb-1.5"
                   >
-                    RAM GB (Max {cloudData?.limits?.max_ram_per_server || 4})
+                    RAM GB (Plan Quota {cloudData?.limits?.max_ram_gb ?? cloudData?.limits?.max_ram_per_server ?? 4})
                   </label>
                   <input
                     id="srv-ram"
                     type="number"
                     min="1"
-                    max={cloudData?.limits?.max_ram_per_server || 4}
+                    max={cloudData?.limits?.max_ram_gb ?? cloudData?.limits?.max_ram_per_server ?? 4}
                     value={serverForm.ram_gb}
                     onChange={(e) =>
                       setServerForm({ ...serverForm, ram_gb: parseInt(e.target.value, 10) || 1 })
