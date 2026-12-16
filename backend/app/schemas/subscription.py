@@ -63,12 +63,14 @@ class SubscriptionResponse(BaseModel):
 class CreateSubscriptionRequest(BaseModel):
     plan_code: str
     coupon_code: str | None = None
+    skip_trial: bool = False
 
 
 class AdminCreateSubscriptionRequest(BaseModel):
     customer_id: UUID
     plan_code: str
     coupon_code: str | None = None
+    skip_trial: bool = False
 
 
 class CancelSubscriptionRequest(BaseModel):

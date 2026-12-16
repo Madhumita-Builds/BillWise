@@ -59,15 +59,23 @@ Invoke-RestMethod http://localhost:8000/health
 
 ---
 
-## 2. Local Demo Accounts
+## 2. Local Demo Accounts & 1-Click Quick Access
 
-Use these seeded local accounts with the private 16+ character passwords you configured in `.env`:
+On `http://localhost:5173/login` (with `APP_ENV=development` and `DEMO_MODE=false`), **Local Quick Access** provides one-click sign-in buttons for **Customer**, **Staff**, and **Admin** with **full role-based read/write access** (no password entry required):
 
-| Role | Email | Purpose | Portal Route |
+| Button / Role | Seeded Account | Purpose | Portal Route |
 |---|---|---|---|
 | **Customer** | `customer@billwise.com` | View active plan, pay invoices, download PDFs, manage cloud quotas | `/dashboard` |
 | **Staff** | `staff@billwise.com` | Search customers, issue one-time invoices, record payments & refunds | `/staff` |
 | **Admin** | `admin@billwise.com` | View MRR/ARR analytics, create/edit plans, inspect ledger, trigger jobs | `/admin` |
+
+**Switching roles:** Click **Logout** at the bottom of the left sidebar, then click **Customer**, **Staff**, or **Admin** under **Local Quick Access** on `/login`.
+
+**Fallback — Retrieve local `.env` passwords via PowerShell (if configured):**
+```powershell
+Get-Content C:\Users\HP\Desktop\BILLWISE\.env | Select-String '^DEMO_.*_PASSWORD='
+```
+*(In the current local `.env`, `DEMO_*_PASSWORD` variables are absent and the database uses random seed-time hashes — **Local Quick Access** on `/login` is the primary authentication method for local demonstrations.)*
 
 ---
 
@@ -89,7 +97,7 @@ Follow Steps **1–16** sequentially using one continuous scenario: fictional cu
 2. **Pricing Page (`http://localhost:5173/pricing`)**: Toggle **Monthly / Yearly** billing and show the 5 seeded plans (`Free`, `Starter`, `Pro`, `Business`, `Enterprise`) with live prices and resource quotas fetched from PostgreSQL.
 
 ### B. Admin Portal — Plan Creation
-3. **Sign in as Admin (`/login`)**: Log in with `admin@billwise.com` -> lands on `/admin` (**Overview & Analytics**). Show MRR, ARR, Net Collected Revenue, and the **Revenue & Invoicing Trend** / **Plan Distribution** charts.
+3. **Sign in as Admin (`/login`)**: Open `http://localhost:5173/login` and click **Admin** under **Local Quick Access** -> lands on `/admin` (**Overview & Analytics**). Show MRR, ARR, Net Collected Revenue, and the **Revenue & Invoicing Trend** / **Plan Distribution** charts.
 4. **Create a Custom Plan**: Open **Plans, Taxes & Coupons** in the sidebar. In **Create Plan**, enter the `Scale Growth` values from the table above (`₹799/mo`, `3` servers, `6` vCPUs, `12` GB RAM, Load Balancers unchecked) and click **Add Plan**.
    - *Expected*: `Scale Growth` appears in the Plans table with `3 srv · 6 vCPU · 12 GB · No LB`, and immediately appears on `/pricing`.
 
@@ -98,8 +106,9 @@ Follow Steps **1–16** sequentially using one continuous scenario: fictional cu
    - *Expected*: Account is created, you are signed in to `/dashboard` (**Overview**), and Mailpit (`http://localhost:8025`) captures both a **Welcome to BillWise!** email and a **Verify your BillWise email address** token email.
 
 ### D. Subscription, Billing, PDF & Proration
-6. **Subscribe to `Scale Growth`**: On `/dashboard` (or `/pricing`), click **Change / Upgrade Plan** (or **Choose a Subscription Plan**), select **Scale Growth (`₹799/mo`)**, and confirm.
-   - *Expected*: Subscription becomes `Active` (`₹799/mo` agreed price locked) and an open invoice is generated for **₹799.00 + 18% GST (₹143.82) = ₹942.82**.
+6. **Subscribe to `Scale Growth` (or Paid Plan Immediately)**: On `/dashboard`, click **Change / Upgrade Plan** (or **Choose a Subscription Plan**), select **Scale Growth (`₹799/mo`)**, and click **Subscribe Now**.
+   - *Tip for trial-eligible plans (`Starter`, `Pro`, `Business`):* Check **Skip 14-day free trial & start paid billing immediately** before clicking **Subscribe Now** so you are not placed into a free trial and receive a payable invoice right away.
+   - *Expected*: Subscription becomes `Active` (`₹799/mo` agreed price locked), dashboard summary refreshes immediately, and an open invoice is generated for **₹799.00 + 18% GST (₹143.82) = ₹942.82**.
 7. **Complete Simulated Payment**: Open **Billing & Invoices**, click **Simulate Pay** on the open invoice, select **Simulate Payment Success**, and confirm.
    - *Expected*: Invoice status changes to `PAID`, outstanding balance drops to `₹0.00`, and a payment receipt appears in Mailpit.
 8. **Download Invoice PDF**: Click **PDF** on the paid invoice.
@@ -114,12 +123,12 @@ Follow Steps **1–16** sequentially using one continuous scenario: fictional cu
     - *Expected*: Backend locks the customer row and rejects the request with a clear `403` quota/entitlement message.
 
 ### F. Staff Portal
-12. **Find Customer & Inspect Billing (`/staff`)**: Log out and sign in as `staff@billwise.com`. Open **Customers**, search `Priya Deshmukh`, and inspect her active subscription and invoices.
+12. **Find Customer & Inspect Billing (`/staff`)**: Click **Logout** in the sidebar, then on `/login` click **Staff** under **Local Quick Access**. Open **Customers**, search `Priya Deshmukh`, and inspect her active subscription and invoices.
 13. **Record a Partial Payment**: Open **Invoices**, create a one-time invoice for Priya (e.g., `1000` INR + 18% GST = `₹1,180.00`), then click **Record Pay** on it and record `500` INR (`₹500.00`).
     - *Expected*: Invoice moves to `PARTIALLY_PAID` with `₹680.00` remaining; Staff can also monitor overdue/failed invoices on **Overview**.
 
 ### G. Admin Financial Management
-14. **Updated Metrics, Ledger & Refunds**: Log out and sign in as `admin@billwise.com`.
+14. **Updated Metrics, Ledger & Refunds**: Click **Logout** in the sidebar, then on `/login` click **Admin** under **Local Quick Access**.
     - Check **Overview & Analytics**: Net Collected Revenue and Active Subscriptions reflect Priya's payments.
     - Open **Financial Ledger**: Inspect append-only `INVOICE_CREATED`, `PAYMENT_SUCCESS`, and proration entries.
     - *(Optional Refund)*: In **Customers, Invoices & Payments** (`/staff` → **Payments & Refunds**), issue a partial/full refund on a paid payment and confirm Admin **Net Collected Revenue** subtracts the refund while **Gross Collected** remains accurate.
@@ -148,8 +157,8 @@ Follow Steps **1–16** sequentially using one continuous scenario: fictional cu
 
 | Capability | Local Docker Stack | Hosted Portfolio Demo (`vercel.app` + `onrender.com`) |
 |---|---|---|
-| **Three Portals & Quick Demo Access** | Full access with local `.env` credentials | Shared `Customer`, `Staff`, and `Admin` demo accounts are **read-only** via 1-click passwordless Quick Demo Access (`POST /api/v1/auth/demo-login`); Staff/Admin demo sessions cannot view newly registered visitors' PII |
-| **Customer Registration & Billing** | Full interactive lifecycle | Self-registered visitors get isolated interactive subscriptions, simulated payments, invoice PDFs, plan changes, and simulated cloud quotas (capped at 5 servers) |
+| **Three Portals & Quick Demo Access** | 1-click **Local Quick Access** (`Customer`, `Staff`, `Admin`) with full read/write dev access (`APP_ENV=development`, `DEMO_MODE=false`) | Shared `Customer`, `Staff`, and `Admin` demo accounts are **read-only** via 1-click passwordless Quick Demo Access (`POST /api/auth/demo-login`); Staff/Admin demo sessions cannot view newly registered visitors' PII |
+| **Customer Registration & Billing** | Full interactive lifecycle (`Skip free trial` option available for immediate payable invoices) | Self-registered visitors get isolated interactive subscriptions (with `Skip free trial` option for immediate billing), simulated payments, invoice PDFs, plan changes, and simulated cloud quotas (capped at 5 servers) |
 | **Payments & Cloud** | Simulated (`FAKE_GATEWAY_MODE=true`) & simulated VPC | Simulated (`FAKE_GATEWAY_MODE=true`) & simulated VPC (no real charges or AWS/GCP provisioning) |
 | **Email & Scheduled Jobs** | Mailpit (`:8025`) + Celery Worker & Beat | External SMTP suppressed (`SMTP_HOST` unset); Render free tier omits always-on Celery Worker/Beat |
 
