@@ -70,7 +70,7 @@ async def test_public_demo_interactive_customer_and_readonly_staff_admin_isolati
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         st = await client.get("/api/auth/demo-status")
         assert st.status_code == 200
-        assert st.json() == {"demo_mode": True, "public_demo": True}
+        assert st.json() == {"demo_mode": True, "public_demo": True, "local_quick_login": False}
 
         # 1. Passwordless demo-login for all 3 roles + refresh preserves demo=True
         demo_tokens = {}
@@ -149,3 +149,55 @@ async def test_public_demo_interactive_customer_and_readonly_staff_admin_isolati
         assert all(i["id"] != inv_id for i in inv_list)
 
         assert (await client.get(f"/api/invoices/{inv_id}", headers=demo_tokens["admin"])).status_code == 404
+
+        # 6. Admin demo ledger & CSV export return 200 (no NameError) and exclude visitor entries
+        ledger_res = await client.get("/api/ledger", headers=demo_tokens["admin"])
+        assert ledger_res.status_code == 200
+        assert all(e["invoice_id"] != inv_id for e in ledger_res.json())
+        csv_res = await client.get("/api/ledger/export.csv", headers=demo_tokens["admin"])
+        assert csv_res.status_code == 403
+
+
+@pytest.mark.anyio
+async def test_local_quick_login_dev_only_and_skip_trial(monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "development")
+    monkeypatch.setattr(settings, "demo_mode", False)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        status_res = await client.get("/api/auth/demo-status")
+        assert status_res.status_code == 200
+        assert status_res.json()["local_quick_login"] is True
+
+        # Local dev quick login issues unrestricted session (is_demo_session=False)
+        adm = await client.post("/api/auth/demo-login", json={"role": "admin"})
+        assert adm.status_code == 200
+        adm_hdr = {"Authorization": f"Bearer {adm.json()['access_token']}"}
+        prof = (await client.get("/api/auth/profile", headers=adm_hdr)).json()
+        assert prof["is_demo_session"] is False
+
+        # Production can never enable local_quick_login
+        monkeypatch.setattr(settings, "app_env", "production")
+        assert settings.local_quick_login is False
+        blocked = await client.post("/api/auth/demo-login", json={"role": "admin"})
+        assert blocked.status_code == 404
+        monkeypatch.setattr(settings, "app_env", "development")
+
+        # skip_trial=True on a trial-eligible plan starts active billing immediately with an open invoice
+        email = f"skip.trial.{uuid.uuid4().hex[:8]}@example.com"
+        reg = await client.post(
+            "/api/auth/register",
+            json={"email": email, "password": "VisitorPass123!", "name": "Skip Trial User"},
+        )
+        assert reg.status_code == 201
+        tok = (await client.post("/api/auth/login", json={"email": email, "password": "VisitorPass123!"})).json()["access_token"]
+        sub_res = await client.post(
+            "/api/subscriptions",
+            headers={"Authorization": f"Bearer {tok}"},
+            json={"plan_code": "starter", "skip_trial": True},
+        )
+        assert sub_res.status_code == 201, sub_res.text
+        body = sub_res.json()
+        assert body["subscription"]["status"] == "active"
+        assert body["invoice"] is not None
+        assert body["invoice"]["status"] == "open"

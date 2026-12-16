@@ -443,6 +443,7 @@ class SubscriptionService:
         customer_id: uuid.UUID,
         plan_code: str,
         coupon_code: str | None = None,
+        skip_trial: bool = False,
     ) -> tuple[Subscription, Invoice | None]:
         """Serialize signup and trial eligibility across both customer and staff requests."""
         plan = await self.plans.get_by_code(plan_code)
@@ -462,7 +463,7 @@ class SubscriptionService:
             raise CatalogError("An existing subscription must be changed or cancelled first.")
 
         prior_trial = await self.session.scalar(history.where(Subscription.trial_ends_at.is_not(None)))
-        trial = plan.trial_days > 0 and prior_trial is None
+        trial = (not skip_trial) and plan.trial_days > 0 and prior_trial is None
         if trial and coupon_code:
             raise CatalogError("Coupons cannot be combined with a free trial. Remove the coupon to start your trial.")
         period_end = now + timedelta(days=plan.trial_days) if trial else next_period_end(now, plan.billing_interval)

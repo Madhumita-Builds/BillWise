@@ -594,23 +594,25 @@ export default function CustomerDashboard() {
                           </span>
                         </td>
                         <td className="px-5 py-3 text-right whitespace-nowrap">
-                          {inv.status !== 'paid' && inv.status !== 'void' ? (
-                            <button
-                              type="button"
-                              onClick={() => setSimulatingInvoice(inv)}
-                              className="hf-btn-primary px-3 py-1 text-xs cursor-pointer"
-                            >
-                              Simulate Pay
-                            </button>
-                          ) : (
+                          <div className="inline-flex items-center justify-end gap-2">
+                            {inv.status !== 'paid' && inv.status !== 'void' && (
+                              <button
+                                type="button"
+                                onClick={() => setSimulatingInvoice(inv)}
+                                className="hf-btn-primary px-3 py-1 text-xs cursor-pointer"
+                              >
+                                Simulate Pay
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleDownloadPdf(inv.id, inv.number)}
                               className="hf-btn-secondary px-3 py-1 text-xs cursor-pointer"
+                              title="Download ReportLab Tax Invoice"
                             >
                               PDF
                             </button>
-                          )}
+                          </div>
                         </td>
                       </tr>
                     ))}

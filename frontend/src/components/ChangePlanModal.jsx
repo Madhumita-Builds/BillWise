@@ -7,6 +7,7 @@ export default function ChangePlanModal({ subscription, isOpen, onClose, onPlanC
   const [fetchingPlans, setFetchingPlans] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState('');
   const [couponCode, setCouponCode] = useState('');
+  const [skipTrial, setSkipTrial] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -19,6 +20,7 @@ export default function ChangePlanModal({ subscription, isOpen, onClose, onPlanC
     setSuccessMsg('');
     setSelectedPlan('');
     setCouponCode('');
+    setSkipTrial(false);
 
     api
       .get('/catalog/plans')
@@ -47,6 +49,8 @@ export default function ChangePlanModal({ subscription, isOpen, onClose, onPlanC
   const isNewSubscription =
     !subscription || ['cancelled', 'expired'].includes(subscription.status);
   const currentPlanCode = isNewSubscription ? null : subscription.plan?.code || null;
+  const selectedPlanObj = plans.find((p) => p.code === selectedPlan) || null;
+  const selectedHasTrial = Boolean(selectedPlanObj && selectedPlanObj.trial_days > 0);
 
   const formatPrice = (priceMinor, interval) => {
     const rupees = ((priceMinor || 0) / 100).toLocaleString('en-IN');
@@ -65,6 +69,7 @@ export default function ChangePlanModal({ subscription, isOpen, onClose, onPlanC
         ? await api.post('/subscriptions', {
             plan_code: selectedPlan,
             coupon_code: couponCode.trim() ? couponCode.trim().toUpperCase() : null,
+            skip_trial: skipTrial,
           })
         : await api.post(`/subscriptions/${subscription.id}/change-plan`, {
             new_plan_code: selectedPlan,
@@ -80,10 +85,10 @@ export default function ChangePlanModal({ subscription, isOpen, onClose, onPlanC
           ? `Subscribed to ${selectedPlan.toUpperCase()}! ${invText}`
           : `Switched to ${selectedPlan.toUpperCase()}! ${invText}`
       );
+      await onPlanChanged();
       setTimeout(() => {
-        onPlanChanged();
         onClose();
-      }, 1400);
+      }, 1200);
     } catch (err) {
       const detail = err.response?.data?.detail;
       setError(
@@ -197,23 +202,43 @@ export default function ChangePlanModal({ subscription, isOpen, onClose, onPlanC
         )}
 
         {isNewSubscription && plans.length > 0 && (
-          <div className="mb-5">
-            <label
-              htmlFor="modal-coupon-code"
-              className="block text-xs font-semibold text-[#202923] mb-1.5"
-            >
-              Coupon Code (Optional)
-            </label>
-            <div className="relative max-w-xs">
-              <Tag className="w-4 h-4 text-[#68736B] absolute left-3 top-2.5" />
-              <input
-                id="modal-coupon-code"
-                type="text"
-                placeholder="e.g. WELCOME20"
-                value={couponCode}
-                onChange={(e) => setCouponCode(e.target.value)}
-                className="hf-input w-full pl-9 pr-3 py-2 text-sm uppercase font-mono-num"
-              />
+          <div className="mb-5 space-y-3">
+            {selectedHasTrial && (
+              <label className="flex items-start gap-2.5 p-3 rounded-md border border-[#DADFD8] bg-[#F8F8F4] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={skipTrial}
+                  onChange={(e) => setSkipTrial(e.target.checked)}
+                  className="mt-0.5 rounded border-[#8FA493] text-[#245B45] focus:ring-[#245B45]"
+                />
+                <span className="text-xs text-[#202923] leading-relaxed">
+                  <strong className="font-semibold">
+                    Skip {selectedPlanObj.trial_days}-day free trial &amp; start paid billing immediately
+                  </strong>
+                  <span className="block text-[#526157] mt-0.5">
+                    Generates a payable GST invoice right away so you can test simulated payment and PDF download immediately.
+                  </span>
+                </span>
+              </label>
+            )}
+            <div>
+              <label
+                htmlFor="modal-coupon-code"
+                className="block text-xs font-semibold text-[#202923] mb-1.5"
+              >
+                Coupon Code (Optional)
+              </label>
+              <div className="relative max-w-xs">
+                <Tag className="w-4 h-4 text-[#68736B] absolute left-3 top-2.5" />
+                <input
+                  id="modal-coupon-code"
+                  type="text"
+                  placeholder="e.g. WELCOME20"
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value)}
+                  className="hf-input w-full pl-9 pr-3 py-2 text-sm uppercase font-mono-num"
+                />
+              </div>
             </div>
           </div>
         )}

@@ -20,6 +20,7 @@ export default function Login() {
   const [showDemoLogin, setShowDemoLogin] = useState(
     import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true'
   );
+  const [isLocalQuickLogin, setIsLocalQuickLogin] = useState(false);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -31,7 +32,11 @@ export default function Login() {
     api
       .get('/auth/demo-status')
       .then((res) => {
-        if (active && res.data?.demo_mode) {
+        if (!active) return;
+        const localQuick = Boolean(res.data?.local_quick_login);
+        const demoMode = Boolean(res.data?.demo_mode);
+        setIsLocalQuickLogin(localQuick && !demoMode);
+        if (demoMode || localQuick) {
           setShowDemoLogin(true);
         }
       })
@@ -211,7 +216,9 @@ export default function Login() {
               <>
                 <div className="flex items-center my-6 text-[#68736B] text-[11px] font-semibold uppercase tracking-wider">
                   <span className="flex-1 border-b border-[#DADFD8]" />
-                  <span className="px-3">Quick Demo Access</span>
+                  <span className="px-3">
+                    {isLocalQuickLogin ? 'Local Quick Access' : 'Quick Demo Access'}
+                  </span>
                   <span className="flex-1 border-b border-[#DADFD8]" />
                 </div>
 
@@ -244,13 +251,19 @@ export default function Login() {
                     <span>Admin</span>
                   </button>
                 </div>
-                <p className="mt-2.5 text-[11px] text-[#68736B] text-center leading-relaxed">
-                  Shared demo portals are read-only.{' '}
-                  <Link to="/register" className="font-semibold text-[#245B45] hover:underline">
-                    Create a free customer account
-                  </Link>{' '}
-                  for interactive billing &amp; cloud actions.
-                </p>
+                {isLocalQuickLogin ? (
+                  <p className="mt-2.5 text-[11px] text-[#68736B] text-center leading-relaxed">
+                    Local development mode: 1-click sign-in grants full role-based read/write access.
+                  </p>
+                ) : (
+                  <p className="mt-2.5 text-[11px] text-[#68736B] text-center leading-relaxed">
+                    Shared demo portals are read-only.{' '}
+                    <Link to="/register" className="font-semibold text-[#245B45] hover:underline">
+                      Create a free customer account
+                    </Link>{' '}
+                    for interactive billing &amp; cloud actions.
+                  </p>
+                )}
               </>
             )}
 

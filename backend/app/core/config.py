@@ -42,6 +42,11 @@ class Settings(BaseSettings):
         return self.demo_mode and self.app_env.lower() == "production"
 
     @property
+    def local_quick_login(self) -> bool:
+        """Development-only passwordless quick login; never active in production or test."""
+        return self.app_env.lower() == "development" and not self.demo_mode
+
+    @property
     def smtp_allowed(self) -> bool:
         return bool(self.smtp_host) and not self.public_demo and (
             not self.demo_mode or self.smtp_host in {"mailpit", "localhost", "127.0.0.1"}

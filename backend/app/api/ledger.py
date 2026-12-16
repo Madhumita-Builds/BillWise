@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -88,17 +89,27 @@ async def export_my_ledger_csv(
     return _ledger_csv_response(entries, "billwise-my-ledger.csv")
 
 
-@router.get("/export.csv", dependencies=[Depends(require_staff_or_admin)])
+@router.get("/export.csv")
 async def export_all_ledger_csv(
     customer_id: UUID | None = Query(default=None),
     invoice_id: UUID | None = Query(default=None),
     entry_type: LedgerEntryType | None = Query(default=None),
     limit: int = Query(default=1000, ge=1, le=5000),
     session: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_staff_or_admin),
 ):
     entries = await LedgerService(session).list_entries(
         customer_id=customer_id, invoice_id=invoice_id, entry_type=entry_type, limit=limit, offset=0
     )
+    if is_restricted_demo_actor(actor):
+        allowed_ids = set(
+            (
+                await session.execute(
+                    select(Customer.id).where(seeded_demo_customer_filter())
+                )
+            ).scalars().all()
+        )
+        entries = [e for e in entries if e.customer_id in allowed_ids]
     return _ledger_csv_response(entries, "billwise-ledger.csv")
 
 

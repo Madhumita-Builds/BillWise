@@ -126,10 +126,11 @@ class DemoLoginRequest(BaseModel):
 
 @router.get("/demo-status")
 async def get_demo_status():
-    """Public capability flag so login/register UI knows if demo mode is active."""
+    """Public capability flag so login/register UI knows if demo mode or local quick login is active."""
     return {
         "demo_mode": settings.demo_mode,
         "public_demo": settings.public_demo,
+        "local_quick_login": settings.local_quick_login,
     }
 
 
@@ -139,8 +140,9 @@ async def demo_login(
     request: Request,
     session: AsyncSession = Depends(get_db),
 ):
-    """Issue a restricted read-only demo session for a seeded portal role without exposing passwords."""
-    if not settings.demo_mode:
+    """Issue a restricted read-only demo session (or full dev session when local_quick_login is active)."""
+    is_local_dev = settings.local_quick_login
+    if not settings.demo_mode and not is_local_dev:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Demo login is disabled.")
     _check_rate_limit(request, "demo_login", max_requests=20, window_sec=60)
 
@@ -162,7 +164,9 @@ async def demo_login(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Demo account is unavailable.",
         )
-    return AuthService(session).create_tokens(user, is_demo_session=True)
+    # Never issue unrestricted tokens in production, regardless of config flags
+    restrict_session = settings.app_env.lower() == "production" or not is_local_dev
+    return AuthService(session).create_tokens(user, is_demo_session=restrict_session)
 
 
 @router.post("/refresh")

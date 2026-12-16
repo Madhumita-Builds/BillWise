@@ -103,7 +103,10 @@ async def create_subscription(
     service = SubscriptionService(session)
     try:
         sub, invoice = await service.subscribe_customer(
-            customer.id, data.plan_code, coupon_code=data.coupon_code
+            customer.id,
+            data.plan_code,
+            coupon_code=data.coupon_code,
+            skip_trial=data.skip_trial,
         )
         return ChangePlanResponse(subscription=sub, invoice=invoice)
     except PlanNotFoundError as e:
@@ -122,7 +125,10 @@ async def admin_create_subscription(
     service = SubscriptionService(session)
     try:
         sub, invoice = await service.subscribe_customer(
-            data.customer_id, data.plan_code, coupon_code=data.coupon_code
+            data.customer_id,
+            data.plan_code,
+            coupon_code=data.coupon_code,
+            skip_trial=data.skip_trial,
         )
         return ChangePlanResponse(subscription=sub, invoice=invoice)
     except PlanNotFoundError as e:
