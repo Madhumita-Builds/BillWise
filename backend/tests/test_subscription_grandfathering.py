@@ -308,3 +308,170 @@ async def test_email_verification_and_password_reset_session_invalidation():
             json={"email": email, "password": "NewPassword123!"},
         )
         assert new_login.status_code == 200
+
+
+@pytest.mark.anyio
+async def test_manual_repro_growth_cloud_grandfathering_and_lb_unlock():
+    """Reproduces the manual Alice Growth Cloud scenario end-to-end:
+    - Customer A subscribes at ₹799 (3 servers, 6 vCPU, 12 GB, LB=false)
+    - Pays invoice ₹942.82
+    - Admin edits plan to ₹999 (5 servers, 10 vCPU, 20 GB, LB=true)
+    - Customer A keeps agreed_price_minor=79900 on /subscriptions/me and renewal,
+      historical invoice/payment/ledger remain unchanged,
+      LB unlocks without resubscribing, and 4th server deploys cleanly.
+    - New Customer B subscribes at ₹999.
+    """
+    from app.models import Invoice, LedgerEntry, Payment
+    from app.models.enums import LedgerEntryType
+
+    suffix = uuid.uuid4().hex[:8]
+    plan_code = f"growth-repro-{suffix}"
+
+    async with SessionLocal() as session:
+        admin = User(
+            email=f"repro-adm-{suffix}@example.com",
+            hashed_password=hash_password("StrongPass123!"),
+            role=UserRole.ADMIN,
+            is_active=True,
+        )
+        session.add(admin)
+        await session.commit()
+        admin_id = admin.id
+
+    admin_headers = {
+        "Authorization": f"Bearer {create_access_token({'sub': str(admin_id), 'role': 'admin'})}"
+    }
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        plan_res = await client.post(
+            "/api/catalog/plans",
+            headers=admin_headers,
+            json={
+                "code": plan_code,
+                "name": f"Growth Cloud {suffix}",
+                "price_minor": 79900,
+                "billing_interval": "monthly",
+                "entitlements": {
+                    "max_servers": 3,
+                    "max_vcpus": 6,
+                    "max_ram_gb": 12,
+                    "load_balancer_allowed": False,
+                },
+            },
+        )
+        assert plan_res.status_code == 201
+        plan_id = plan_res.json()["id"]
+
+        for em in (f"alice-{suffix}@example.com", f"bob-{suffix}@example.com"):
+            assert (
+                await client.post(
+                    "/api/auth/register",
+                    json={"email": em, "password": "StrongPass123!", "name": "Repro User"},
+                )
+            ).status_code == 201
+
+        tok_alice = (
+            await client.post(
+                "/api/auth/login",
+                json={"email": f"alice-{suffix}@example.com", "password": "StrongPass123!"},
+            )
+        ).json()["access_token"]
+        tok_bob = (
+            await client.post(
+                "/api/auth/login",
+                json={"email": f"bob-{suffix}@example.com", "password": "StrongPass123!"},
+            )
+        ).json()["access_token"]
+        hdr_alice = {"Authorization": f"Bearer {tok_alice}"}
+        hdr_bob = {"Authorization": f"Bearer {tok_bob}"}
+
+        # Alice subscribes at ₹799 and pays ₹942.82
+        sub_a = (
+            await client.post("/api/subscriptions", headers=hdr_alice, json={"plan_code": plan_code})
+        ).json()
+        inv_id = sub_a["invoice"]["id"]
+        assert sub_a["invoice"]["total_minor"] == 94282
+        assert (
+            await client.post(
+                f"/api/invoices/{inv_id}/simulate-payment",
+                headers=hdr_alice,
+                json={"outcome": "succeeded"},
+            )
+        ).status_code == 200
+
+        # Deploy 3 servers (2 vCPU / 4 GB each), LB blocked initially
+        for i in range(3):
+            assert (
+                await client.post(
+                    "/api/cloud/servers",
+                    headers=hdr_alice,
+                    json={"name": f"srv-{i+1}", "vcpus": 2, "ram_gb": 4, "has_load_balancer": False},
+                )
+            ).status_code == 201
+        assert (
+            await client.post(
+                "/api/cloud/servers",
+                headers=hdr_alice,
+                json={"name": "lb-blocked", "vcpus": 1, "ram_gb": 1, "has_load_balancer": True},
+            )
+        ).status_code == 403
+
+        # Admin updates plan to ₹999, 5 servers, 10 vCPU, 20 GB RAM, LB=True
+        assert (
+            await client.patch(
+                f"/api/catalog/plans/{plan_id}",
+                headers=admin_headers,
+                json={
+                    "price_minor": 99900,
+                    "entitlements": {
+                        "max_servers": 5,
+                        "max_vcpus": 10,
+                        "max_ram_gb": 20,
+                        "load_balancer_allowed": True,
+                    },
+                },
+            )
+        ).status_code == 200
+
+        # Alice's /subscriptions/me still returns agreed_price_minor=79900 and catalog price=99900
+        me_a = (await client.get("/api/subscriptions/me", headers=hdr_alice)).json()
+        assert me_a["agreed_price_minor"] == 79900
+        assert me_a["plan"]["price_minor"] == 99900
+
+        # Alice's cloud limits unlocked LB and 5 servers; 4th server with LB=True succeeds
+        cloud_a = (await client.get("/api/cloud/resources", headers=hdr_alice)).json()
+        assert cloud_a["limits"]["load_balancer_allowed"] is True
+        assert cloud_a["limits"]["max_servers"] == 5
+        assert (
+            await client.post(
+                "/api/cloud/servers",
+                headers=hdr_alice,
+                json={"name": "srv-4-lb", "vcpus": 2, "ram_gb": 4, "has_load_balancer": True},
+            )
+        ).status_code == 201
+
+        # Bob subscribes at new ₹999 catalog price
+        sub_b = (
+            await client.post("/api/subscriptions", headers=hdr_bob, json={"plan_code": plan_code})
+        ).json()
+        assert sub_b["subscription"]["agreed_price_minor"] == 99900
+        assert sub_b["invoice"]["subtotal_minor"] == 99900
+
+        # Historical invoice, payment, and ledger for Alice remain ₹942.82
+        async with SessionLocal() as session:
+            inv_obj = await session.get(Invoice, inv_id)
+            assert inv_obj.total_minor == 94282
+            assert inv_obj.paid_minor == 94282
+            pay_rows = (
+                await session.execute(select(Payment).where(Payment.invoice_id == inv_obj.id))
+            ).scalars().all()
+            assert len(pay_rows) == 1 and pay_rows[0].amount_minor == 94282
+            led_rows = (
+                await session.execute(
+                    select(LedgerEntry).where(
+                        LedgerEntry.invoice_id == inv_obj.id,
+                        LedgerEntry.entry_type == LedgerEntryType.PAYMENT_SUCCESS,
+                    )
+                )
+            ).scalars().all()
+            assert len(led_rows) == 1 and led_rows[0].amount_minor == 94282
