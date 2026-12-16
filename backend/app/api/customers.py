@@ -6,7 +6,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import require_staff_or_admin
+from app.api.deps import is_restricted_demo_actor, require_staff_or_admin, seeded_demo_customer_filter
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import hash_password
@@ -46,6 +46,7 @@ async def list_customers(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_staff_or_admin),
 ):
     stmt = (
         select(Customer)
@@ -54,6 +55,8 @@ async def list_customers(
         .limit(limit)
         .offset(offset)
     )
+    if is_restricted_demo_actor(actor):
+        stmt = stmt.where(seeded_demo_customer_filter())
     if q:
         pattern = f"%{q.strip()}%"
         stmt = stmt.join(User, Customer.user_id == User.id).where(
@@ -138,12 +141,15 @@ async def create_customer(
 async def get_customer_detail(
     customer_id: UUID,
     session: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_staff_or_admin),
 ):
     stmt = (
         select(Customer)
         .options(selectinload(Customer.user))
         .where(Customer.id == customer_id)
     )
+    if is_restricted_demo_actor(actor):
+        stmt = stmt.where(seeded_demo_customer_filter())
     customer = (await session.execute(stmt)).scalar_one_or_none()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found")

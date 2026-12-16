@@ -11,7 +11,12 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_staff_or_admin
+from app.api.deps import (
+    get_current_user,
+    is_restricted_demo_actor,
+    require_staff_or_admin,
+    seeded_demo_customer_filter,
+)
 from app.core.config import settings
 from app.core.database import get_db
 from app.models import Customer, Invoice, InvoiceLineItem, Payment, Refund, User
@@ -97,7 +102,19 @@ async def _authorize_invoice(
     invoice = (await session.execute(stmt)).scalar_one_or_none()
     if not invoice:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
-    if current_user.role not in (UserRole.ADMIN, UserRole.STAFF):
+    if current_user.role in (UserRole.ADMIN, UserRole.STAFF):
+        if is_restricted_demo_actor(current_user):
+            allowed_cust = (
+                await session.execute(
+                    select(Customer.id).where(
+                        Customer.id == invoice.customer_id,
+                        seeded_demo_customer_filter(),
+                    )
+                )
+            ).scalar_one_or_none()
+            if allowed_cust is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+    else:
         customer = await UserRepository(session).get_customer_by_user_id(current_user.id)
         if not customer or invoice.customer_id != customer.id:
             raise HTTPException(
@@ -137,13 +154,14 @@ class RefundRequest(BaseModel):
     reason: str | None = None
 
 
-@router.get("", dependencies=[Depends(require_staff_or_admin)])
+@router.get("")
 async def list_all_invoices(
     status_filter: InvoiceStatus | None = Query(default=None, alias="status"),
     q: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_staff_or_admin),
 ):
     stmt = (
         select(Invoice)
@@ -152,6 +170,10 @@ async def list_all_invoices(
         .limit(limit)
         .offset(offset)
     )
+    if is_restricted_demo_actor(actor):
+        stmt = stmt.where(
+            Invoice.customer_id.in_(select(Customer.id).where(seeded_demo_customer_filter()))
+        )
     if status_filter is not None:
         stmt = stmt.where(Invoice.status == status_filter)
     if q:

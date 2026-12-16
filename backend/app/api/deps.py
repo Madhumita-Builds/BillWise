@@ -2,12 +2,13 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
+from sqlalchemy import func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import decode_token
-from app.models import User
+from app.models import Customer, User
 from app.models.enums import UserRole
 from app.repositories.user_repository import UserRepository
 
@@ -55,7 +56,26 @@ async def get_current_user(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Session invalidated after password change. Please sign in again.",
             )
+    user._is_demo_session = bool(payload.get("demo"))
     return user
+
+
+def is_restricted_demo_actor(user: User) -> bool:
+    """True when the actor is a shared demo session or shared portal account in public_demo."""
+    return settings.public_demo and (
+        getattr(user, "_is_demo_session", False)
+        or user.email.lower() in settings.demo_email_set
+    )
+
+
+def seeded_demo_customer_filter():
+    """SQLAlchemy Customer filter restricting Staff/Admin demo views to seeded fictional records only."""
+    return Customer.user.has(
+        or_(
+            func.lower(User.email).in_(settings.demo_email_set),
+            User.email.ilike("%.example"),
+        )
+    )
 
 
 def require_roles(*allowed_roles: UserRole):

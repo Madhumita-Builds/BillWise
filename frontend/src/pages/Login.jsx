@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
+import api from '../api/client';
 import BillWiseLogo from '../components/BillWiseLogo';
 import {
   Lock,
@@ -14,14 +15,44 @@ import {
 } from 'lucide-react';
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, demoLogin } = useAuth();
   const navigate = useNavigate();
-  const showDemoLogin = import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
+  const [showDemoLogin, setShowDemoLogin] = useState(
+    import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true'
+  );
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/auth/demo-status')
+      .then((res) => {
+        if (active && res.data?.demo_mode) {
+          setShowDemoLogin(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleQuickDemo = async (role) => {
+    setError('');
+    setLoading(true);
+    try {
+      const claims = await demoLogin(role);
+      redirectByRole(claims?.role || role);
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Quick demo sign-in is currently unavailable.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const redirectByRole = (role) => {
     if (role === 'admin') navigate('/admin');
@@ -180,36 +211,46 @@ export default function Login() {
               <>
                 <div className="flex items-center my-6 text-[#68736B] text-[11px] font-semibold uppercase tracking-wider">
                   <span className="flex-1 border-b border-[#DADFD8]" />
-                  <span className="px-3">Demo email shortcuts</span>
+                  <span className="px-3">Quick Demo Access</span>
                   <span className="flex-1 border-b border-[#DADFD8]" />
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
-                    onClick={() => setEmail('customer@billwise.com')}
-                    className="hf-btn-secondary flex items-center justify-center gap-1.5 py-2 px-2 text-xs cursor-pointer"
+                    disabled={loading}
+                    onClick={() => handleQuickDemo('customer')}
+                    className="hf-btn-secondary flex items-center justify-center gap-1.5 py-2 px-2 text-xs cursor-pointer disabled:opacity-60"
                   >
                     <UserCheck className="w-3.5 h-3.5 text-[#245B45]" />
                     <span>Customer</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEmail('staff@billwise.com')}
-                    className="hf-btn-secondary flex items-center justify-center gap-1.5 py-2 px-2 text-xs cursor-pointer"
+                    disabled={loading}
+                    onClick={() => handleQuickDemo('staff')}
+                    className="hf-btn-secondary flex items-center justify-center gap-1.5 py-2 px-2 text-xs cursor-pointer disabled:opacity-60"
                   >
                     <Briefcase className="w-3.5 h-3.5 text-[#245B45]" />
                     <span>Staff</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEmail('admin@billwise.com')}
-                    className="hf-btn-secondary flex items-center justify-center gap-1.5 py-2 px-2 text-xs cursor-pointer"
+                    disabled={loading}
+                    onClick={() => handleQuickDemo('admin')}
+                    className="hf-btn-secondary flex items-center justify-center gap-1.5 py-2 px-2 text-xs cursor-pointer disabled:opacity-60"
                   >
                     <ShieldCheck className="w-3.5 h-3.5 text-[#245B45]" />
                     <span>Admin</span>
                   </button>
                 </div>
+                <p className="mt-2.5 text-[11px] text-[#68736B] text-center leading-relaxed">
+                  Shared demo portals are read-only.{' '}
+                  <Link to="/register" className="font-semibold text-[#245B45] hover:underline">
+                    Create a free customer account
+                  </Link>{' '}
+                  for interactive billing &amp; cloud actions.
+                </p>
               </>
             )}
 

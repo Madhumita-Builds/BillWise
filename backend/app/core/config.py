@@ -51,11 +51,15 @@ class Settings(BaseSettings):
         return email.lower() in self.demo_email_set or email.lower().endswith(".example")
 
     def account_allowed(self, email: str) -> bool:
+        low = email.lower()
         if self.app_env.lower() != "production":
             return True
         if self.public_demo:
-            return len(self.portal_passwords.get(email.lower(), "")) >= 16
-        return not self.reserved_account(email)
+            if low in self.portal_passwords:
+                return len(self.portal_passwords.get(low, "")) >= 16
+            # Fictional .example fixture accounts cannot log in; self-registered visitors can
+            return not low.endswith(".example")
+        return not self.reserved_account(low)
 
     @property
     def portal_passwords(self) -> dict[str, str]:

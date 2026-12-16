@@ -47,6 +47,8 @@ class AuthService:
 
     async def register(self, data: UserRegisterRequest) -> User:
         """Register a new customer user and initialize their customer profile."""
+        if settings.reserved_account(data.email):
+            raise EmailAlreadyExistsError("Please use a non-reserved email address.")
         existing = await self.users.get_by_email(data.email)
         if existing or settings.reserved_account(data.email):
             raise EmailAlreadyExistsError("A user with this email already exists.")
@@ -97,17 +99,23 @@ class AuthService:
         user = await self.users.get_by_email(email)
         if not user or not user.is_active or not settings.account_allowed(user.email):
             raise InvalidCredentialsError("Invalid email or password.")
+        low = user.email.lower()
         if settings.public_demo:
-            configured = settings.portal_passwords[user.email.lower()]
-            if len(configured) < 16 or not secrets.compare_digest(password.encode(), configured.encode()):
+            if low in settings.portal_passwords:
+                configured = settings.portal_passwords[low]
+                if len(configured) < 16 or not secrets.compare_digest(password.encode(), configured.encode()):
+                    raise InvalidCredentialsError("Invalid email or password.")
+            elif user.role != UserRole.CUSTOMER:
                 raise InvalidCredentialsError("Invalid email or password.")
         if not verify_password(password, user.hashed_password):
             raise InvalidCredentialsError("Invalid email or password.")
         return user
 
-    def create_tokens(self, user: User) -> TokenResponse:
+    def create_tokens(self, user: User, *, is_demo_session: bool = False) -> TokenResponse:
         """Generate access and refresh tokens for a user."""
         payload = {"sub": str(user.id), "role": user.role.value}
+        if is_demo_session:
+            payload["demo"] = True
         return TokenResponse(
             access_token=create_access_token(payload),
             refresh_token=create_refresh_token(payload),
@@ -129,4 +137,6 @@ class AuthService:
         if user.password_changed_at and payload.get("iat", 0) < user.password_changed_at.timestamp():
             raise InvalidTokenError("Session invalidated. Please sign in again.")
         new_payload = {"sub": str(user.id), "role": user.role.value}
+        if payload.get("demo"):
+            new_payload["demo"] = True
         return create_access_token(new_payload)

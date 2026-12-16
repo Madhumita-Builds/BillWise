@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.plan_entitlements import resolve_plan_entitlements
 from app.models import Customer, Subscription, User
@@ -194,12 +195,15 @@ async def deploy_server(
     current_vcpus = sum(s.vcpus for s in existing_servers)
     current_ram_gb = sum(s.ram_gb for s in existing_servers)
 
-    if current_count + 1 > limits["max_servers"]:
+    effective_max_servers = (
+        min(limits["max_servers"], 5) if settings.public_demo else limits["max_servers"]
+    )
+    if current_count + 1 > effective_max_servers:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
                 f"Quota Exceeded: Your {limits['tier_name']} allows a maximum of "
-                f"{limits['max_servers']} servers (currently using {current_count})."
+                f"{effective_max_servers} servers (currently using {current_count})."
             ),
         )
 

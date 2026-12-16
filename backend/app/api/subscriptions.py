@@ -4,9 +4,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_staff_or_admin
+from app.api.deps import (
+    get_current_user,
+    is_restricted_demo_actor,
+    require_staff_or_admin,
+    seeded_demo_customer_filter,
+)
 from app.core.database import get_db
-from app.models import Plan, Subscription, User
+from app.models import Customer, Plan, Subscription, User
 from app.models.enums import SubscriptionStatus, UserRole
 from app.repositories.user_repository import UserRepository
 from app.schemas.subscription import (
@@ -41,12 +46,13 @@ async def list_plans(session: AsyncSession = Depends(get_db)):
     return res.scalars().all()
 
 
-@router.get("", dependencies=[Depends(require_staff_or_admin)])
+@router.get("")
 async def list_subscriptions(
     status_filter: SubscriptionStatus | None = Query(default=None, alias="status"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_staff_or_admin),
 ):
     stmt = (
         select(Subscription)
@@ -55,6 +61,10 @@ async def list_subscriptions(
         .limit(limit)
         .offset(offset)
     )
+    if is_restricted_demo_actor(actor):
+        stmt = stmt.where(
+            Subscription.customer_id.in_(select(Customer.id).where(seeded_demo_customer_filter()))
+        )
     if status_filter is not None:
         stmt = stmt.where(Subscription.status == status_filter)
     subs = (await session.execute(stmt)).scalars().all()

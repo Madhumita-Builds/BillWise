@@ -177,7 +177,11 @@ export default function Register() {
               </button>
             </form>
 
-            <p className="mt-6 text-center text-xs sm:text-sm text-[#526157]">
+            <p className="mt-4 text-[11px] text-[#68736B] text-center leading-relaxed">
+              Portfolio sandbox: Payments and email notifications are simulated (no real charges or external emails).
+            </p>
+
+            <p className="mt-4 text-center text-xs sm:text-sm text-[#526157]">
               Already have an account?{' '}
               <Link to="/login" className="font-semibold text-[#245B45] hover:underline">
                 Sign in
