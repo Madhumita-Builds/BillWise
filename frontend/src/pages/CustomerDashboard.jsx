@@ -524,7 +524,7 @@ export default function CustomerDashboard() {
                       cloudData?.limits?.load_balancer_allowed ? 'text-[#236443]' : 'text-[#94601E]'
                     }`}
                   >
-                    {cloudData?.limits?.load_balancer_allowed ? 'Unlocked' : 'Locked (Pro+)'}
+                    {cloudData?.limits?.load_balancer_allowed ? 'Unlocked' : 'Not Included'}
                   </span>
                 </div>
               </div>
@@ -643,9 +643,22 @@ export default function CustomerDashboard() {
                       {subscription.plan?.name || 'Starter'} Plan
                     </h2>
                     <span className="font-display tabular-nums text-lg font-semibold text-[#245B45]">
-                      ₹{((subscription.plan?.price_minor || 0) / 100).toLocaleString('en-IN')}/
-                      {subscription.plan?.billing_interval === 'yearly' ? 'yr' : 'mo'}
+                      ₹
+                      {(
+                        (subscription.agreed_price_minor ?? subscription.plan?.price_minor ?? 0) /
+                        100
+                      ).toLocaleString('en-IN')}
+                      /{subscription.plan?.billing_interval === 'yearly' ? 'yr' : 'mo'}
                     </span>
+                    {subscription.agreed_price_minor != null &&
+                      subscription.plan?.price_minor != null &&
+                      subscription.agreed_price_minor !== subscription.plan.price_minor && (
+                        <span className="text-xs text-[#526157] tabular-nums">
+                          Agreed rate · Catalog: ₹
+                          {(subscription.plan.price_minor / 100).toLocaleString('en-IN')}/
+                          {subscription.plan?.billing_interval === 'yearly' ? 'yr' : 'mo'}
+                        </span>
+                      )}
                   </div>
                   <div className="flex items-center gap-4 text-xs text-[#526157]">
                     <div className="flex items-center gap-1.5">
@@ -1006,8 +1019,8 @@ export default function CustomerDashboard() {
               </div>
               <p className="text-xs text-[#68736B]">
                 {cloudData?.limits?.load_balancer_allowed
-                  ? 'Active in Pro / Enterprise'
-                  : 'Requires Pro Tier or higher'}
+                  ? 'Included in your current plan'
+                  : 'Not included in your current plan'}
               </p>
             </div>
 
@@ -1245,7 +1258,7 @@ export default function CustomerDashboard() {
                       Attach Cloud Load Balancer
                     </label>
                     {cloudData?.limits?.load_balancer_allowed ? (
-                      <span className="hf-badge hf-badge-success">Pro Feature</span>
+                      <span className="hf-badge hf-badge-success">Unlocked</span>
                     ) : (
                       <span className="hf-badge hf-badge-warning">Locked</span>
                     )}
@@ -1263,7 +1276,7 @@ export default function CustomerDashboard() {
                 </div>
                 {!cloudData?.limits?.load_balancer_allowed && (
                   <p className="text-[11px] text-[#94601E]">
-                    Load Balancers are locked on Starter. Upgrade to <strong>Pro</strong> to enable traffic distribution.
+                    Load balancing is not included in your current subscription plan.
                   </p>
                 )}
               </div>
