@@ -1,0 +1,31 @@
+# Reversible Docker Compose override to run BillWise locally against the isolated `billwise_demo` database.
+# Start demo mode:   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d
+# Return to dev:     docker compose up -d
+
+services:
+  api:
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-billwise}:${POSTGRES_PASSWORD:-billwise}@db:5432/billwise_demo
+      APP_ENV: development
+      DEMO_MODE: "true"
+      FAKE_GATEWAY_MODE: "true"
+    command: >
+      sh -c "
+        alembic upgrade head &&
+        python -m scripts.seed_demo_sanitized &&
+        uvicorn app.main:app --host 0.0.0.0 --port 8000
+      "
+
+  worker:
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-billwise}:${POSTGRES_PASSWORD:-billwise}@db:5432/billwise_demo
+      APP_ENV: development
+      DEMO_MODE: "true"
+      FAKE_GATEWAY_MODE: "true"
+
+  beat:
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-billwise}:${POSTGRES_PASSWORD:-billwise}@db:5432/billwise_demo
+      APP_ENV: development
+      DEMO_MODE: "true"
+      FAKE_GATEWAY_MODE: "true"
