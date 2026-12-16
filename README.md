@@ -1,293 +1,227 @@
 <div align="center">
 
-<img src="frontend/public/favicon.svg" alt="BillWise Logo" width="56" height="56" />
+<img src="frontend/public/favicon.svg" width="52" height="52" alt="BillWise logo" />
 
 # BillWise
 
-### Subscription & Billing Management Platform
+**Subscription Management & Automated Billing Platform**
 
-Turn recurring subscriptions, invoicing, and payment tracking into an organised financial workflow.
+Manage recurring plans, issue GST invoices and trace each payment or refund back to the customer's balance.
 
-![React 19](https://img.shields.io/badge/React_19-123B2A?style=for-the-badge&logo=react&logoColor=9BE7B5)
-![FastAPI](https://img.shields.io/badge/FastAPI-0D281C?style=for-the-badge&logo=fastapi&logoColor=35B875)
-![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL_16-153D2B?style=for-the-badge&logo=postgresql&logoColor=9BE7B5)
-![Celery & Redis](https://img.shields.io/badge/Celery_%2B_Redis-071A13?style=for-the-badge&logo=redis&logoColor=35B875)
-![Docker](https://img.shields.io/badge/Docker_Compose-123B2A?style=for-the-badge&logo=docker&logoColor=9BE7B5)
+![React 19](https://img.shields.io/badge/React_19-123B2A)
+![FastAPI](https://img.shields.io/badge/FastAPI-12644B)
+![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL_16-123B2A)
 
-**Every subscription, tax invoice, and ledger entry — accounted for in paise.**
-
-BillWise gives **Administrators**, **Staff**, and **Customers** dedicated role-isolated portals backed by FastAPI, PostgreSQL, Decimal-exact GST & proration math, ReportLab PDF invoices, and automated Celery Beat billing jobs.
-
-<h3><a href="https://bill-wise-taupe-alpha.vercel.app/">Try BillWise Live</a> — explore Customer, Staff &amp; Admin portals</h3>
-
-[Live Demo](https://bill-wise-taupe-alpha.vercel.app/) · [API Docs](https://billwise-api-h8p6.onrender.com/docs) · [Architecture](docs/architecture/system-architecture.md)
+[Live demo](https://bill-wise-taupe-alpha.vercel.app/) · [Hosted API docs](https://billwise-api-h8p6.onrender.com/docs) · [Visual walkthrough](docs/SHOWCASE.md) · [Quick start](#quick-start) · [Architecture](#architecture)
 
 </div>
 
----
+> The hosted links point to the earlier deployment. The screenshots and engineering notes below cover `feat/billwise-stabilization`, which has not yet been deployed. All figures are fictional.
 
-## Table of Contents
+![BillWise landing page with a subscription summary and recent invoices](docs/screenshots/landing-page.png)
 
-- [Key Features](#key-features)
-- [User Roles & Permissions](#user-roles--permissions)
-- [Technology Stack](#technology-stack)
-- [System Architecture](#system-architecture)
-- [Subscription Lifecycle](#subscription-lifecycle)
-- [Billing & Payment Workflow](#billing--payment-workflow)
-- [Database & API Overview](#database--api-overview)
-- [Project Directory Structure](#project-directory-structure)
-- [Getting Started (Docker Recommended)](#getting-started-docker-recommended)
-- [Manual Local Setup](#manual-local-setup)
-- [Environment Configuration](#environment-configuration)
-- [Testing](#testing)
-- [Security & Authentication](#security--authentication)
-- [Current Limitations & Future Improvements](#current-limitations--future-improvements)
-- [Documentation Index](#documentation-index)
-- [Contributing](#contributing)
+## One invoice across three portals
 
----
+A customer changes plans halfway through a month. What did they agree to pay? How much of the old plan remains unused? What should a downloaded invoice show after the customer edits their profile? BillWise keeps the subscription agreement, issued invoice and subsequent money movements separate so each question has a record to consult.
 
-## Visual Preview
+| Portal | Typical workflow |
+| --- | --- |
+| **Customer** · `/dashboard` | Switch, pause, resume or cancel a subscription, download invoices, simulate checkout and manage a cloud quota. |
+| **Staff** · `/staff` | Find a customer, assign a plan, issue a one-time invoice, record a partial payment or process a refund. |
+| **Admin** · `/admin` | Review collections and recurring revenue, edit plans, taxes and coupons, manage accounts and inspect the ledger. |
 
-<div align="center">
-  <img src="docs/screenshots/admin-dashboard.jpg" alt="BillWise Admin Analytics & Revenue Command Center" width="900" />
-</div>
+### Customer · From plan to balance
 
----
+![Customer overview showing the Starter plan, next billing date, open invoice and available resources](docs/screenshots/customer-overview.png)
 
-## Key Features
+### Staff · Collect outstanding balances
 
-- **Role-Based Portals:** Dedicated dashboards for **Admin**, **Staff**, and **Customer** with strict JWT role enforcement and customer data isolation.
-- **Dynamic Plan Catalog:** Admin-managed products and monthly/yearly subscription plans with archive/restore support and live visibility on `/pricing` and in the customer subscription modal.
-- **Subscription Lifecycle & Proration:** Validated state machine (`trialing`, `active`, `paused`, `past_due`, `suspended`, `cancelled`, `expired`) with calendar-safe renewal dates and second-level mid-cycle upgrade/downgrade proration.
-- **Invoicing & ReportLab PDF Statements:** Itemized subscription and one-time invoices with configurable GST rates, percentage/fixed coupons, partial/full payment tracking, and downloadable PDF tax invoices.
-- **Append-Only Financial Ledger:** Immutable ledger entries recording invoice creation, payment success/failure, refunds, credit adjustments, and renewals.
-- **Automated Background Jobs:** Celery Beat + Redis workers for due subscription renewals, dunning retries, overdue invoice marking, and asynchronous SMTP email delivery (captured in Mailpit during local development).
-- **Simulated Payment Checkout & Razorpay Adapter:** Built-in simulated payment mode (`fake_gateway_mode=True`) for safe testing alongside a Razorpay adapter and HMAC webhook handler (`/api/webhooks/razorpay`).
-- **Decoupled Cloud Quota Demo:** Plan-gated cloud server provisioning console (`cloud_servers`) demonstrating automatic feature locking when a subscription is `past_due` or `suspended`.
+![Staff invoice desk with overdue, partially paid and settled invoices alongside a one-time invoice form](docs/screenshots/staff-invoices.png)
 
----
+### Admin · Review collections and plan mix
 
-## User Roles & Permissions
+![Admin analytics with collection progress, recurring revenue, top customers and plan distribution](docs/screenshots/admin-analytics.png)
 
-| Capability | Customer | Staff | Admin |
-|---|:---:|:---:|:---:|
-| Browse public catalog (`/pricing`) | Yes | Yes | Yes |
-| Subscribe, pause, resume, cancel, switch own plan | Yes | Yes | Yes |
-| View own invoices, download PDFs, simulate test payment | Yes | Yes | Yes |
-| View own payment history & personal ledger | Yes | Yes | Yes |
-| Manage cloud server demo quotas | Yes | — | — |
-| Search/create customers & assign subscriptions | — | Yes | Yes |
-| Create one-time invoices & record partial/full payments | — | Yes | Yes |
-| Issue full/partial refunds & send invoice emails | — | Yes | Yes |
-| Manage products, plans, taxes & coupons | — | Read (tax/coupon) | Full CRUD |
-| View global analytics (MRR, ARR, collection ratio, top customers) | — | Overview | Full Analytics |
-| Manage staff/admin accounts & trigger background jobs | — | — | Yes |
-| View global audit logs, billing events & notifications | — | — | Yes |
+[Explore all 19 captures](docs/SHOWCASE.md), including the structured plan editor, simulated servers and payment records.
 
----
+## Engineering decisions
 
-## Technology Stack
+| Problem | Implementation and effect |
+| --- | --- |
+| A catalog edit could reprice existing subscriptions | [SubscriptionService](backend/app/services/subscription_service.py) stores `agreed_price_minor` at signup and on a plan switch. Renewals and the old side of proration use that price. Legacy rows without it fall back to the current plan price. |
+| A mid-cycle change can introduce rounding errors | [Proration](backend/app/core/billing_math.py) uses the remaining fraction of the period, Decimal arithmetic and half-up rounding to integer paise. A net downgrade credit gets a ledger adjustment. |
+| Buyer or seller details change | New invoices store a billing snapshot alongside line items, tax and totals. [PDF downloads](backend/app/api/payments.py) prefer the snapshot. Older invoices may fall back to current details. |
+| Two payments arrive together | [PaymentService](backend/app/services/payment_service.py) locks the invoice before validating a manual payment. It commits the payment, updated balance and ledger entry together, then attempts notification separately. |
+| Clients retry requests or a gateway repeats a capture | Manual recording accepts a unique `Idempotency-Key`. The webhook handler checks the raw body signature, stored event IDs and payment state. These checks reduce duplicates without guaranteeing exactly-once delivery. |
+| A payment is partially refunded | The service locks the invoice and payment, checks previous successful refunds, reduces the paid amount and appends a negative ledger entry. A balance can reopen. Ledger history is append-only by application convention. |
+| Several servers fit individually but exceed the plan together | [Provisioning](backend/app/api/cloud.py) locks the customer row, totals existing server count, vCPUs and RAM, then checks the requested capacity and load balancer permission against [plan entitlements](backend/app/core/plan_entitlements.py). |
 
-| Layer | Technologies |
-|---|---|
-| **Backend API** | Python 3.12+ (Docker `python:3.12-slim`), FastAPI (`>=0.115`), Uvicorn, Pydantic v2 |
-| **Database & ORM** | PostgreSQL 16 (`postgres:16-alpine`), SQLAlchemy 2.0 (`asyncio` + `asyncpg`), Alembic |
-| **Background Jobs** | Celery (`>=5.3`), Celery Beat, Redis 7 (`redis:7-alpine`) |
-| **Authentication** | PyJWT (`HS256` access + refresh tokens), `bcrypt` password hashing |
-| **PDF & Email** | ReportLab (`>=4.0`) in-memory PDFs, `smtplib` async Celery tasks + Mailpit (`1025`/`8025`) |
-| **Frontend** | React 19, Vite 8, Tailwind CSS v4, React Router 7, Axios, Chart.js (`react-chartjs-2`), Lucide Icons |
-| **Testing & Lint** | Pytest, HTTPX (`AsyncClient`), `oxlint` |
-| **Containers** | Docker & Docker Compose (`db`, `redis`, `mailpit`, `api`, `worker`, `beat`, `frontend`) |
+## Billing lifecycle
 
----
-
-## System Architecture
+The customer and staff subscription routes activate the plan immediately. A positive plan price triggers an initial invoice. The diagram follows a nonzero balance. Monthly and yearly periods use calendar arithmetic. The state machine supports trials, but these routes do not automatically grant the advertised trial.
 
 ```mermaid
-flowchart LR
-    User["User Browser\n(Admin / Staff / Customer)"] -->|"HTTP :5173"| Nginx["Frontend Container\n(React 19 + Vite + Nginx)"]
-    Nginx -->|"/api/* proxy"| API["FastAPI Backend\n(Uvicorn :8000)"]
-    API -->|"Async SQLAlchemy"| DB[("PostgreSQL 16\n(:5433 -> :5432)")]
-    API -->|"Enqueue tasks"| Redis[("Redis 7\n(:6379)")]
-    Beat["Celery Beat"] -->|"Scheduled scans"| Redis
-    Redis -->|"Execute tasks"| Worker["Celery Worker"]
-    Worker --> DB
-    Worker -->|"SMTP"| Mailpit["Mailpit / SMTP\n(:1025 / :8025)"]
+flowchart TD
+    A["Subscribe to a paid plan"] --> B["Apply eligible coupon, then calculate GST"]
+    B --> C["Issue itemized invoice and record ledger entry"]
+    R["Due active subscription"] --> S["Check for an existing renewal cycle"]
+    S -->|New cycle| C
+    C --> D["Staff records a payment"]
+    D --> E["Lock invoice and validate amount"]
+    E -->|Accepted| F["Commit payment, balance and ledger entry"]
+    F --> G["Attempt notification"]
+    F --> H{"Balance remaining?"}
+    H -->|Yes| I["Partially paid"]
+    I --> D
+    H -->|No| J["Paid"]
+    J -->|Refund approved| K["Reduce paid amount and append refund"]
 ```
 
-For detailed module breakdowns, see [docs/architecture/system-architecture.md](docs/architecture/system-architecture.md), [docs/architecture/backend-architecture.md](docs/architecture/backend-architecture.md), and [docs/architecture/frontend-architecture.md](docs/architecture/frontend-architecture.md).
+**One settlement in the demo** · The Starter invoice shows ₹499.00 plus ₹89.82 GST. After a simulated ₹588.82 payment, the outstanding balance is ₹0.00.
 
----
+<img src="docs/screenshots/invoice-paid.png" alt="Paid Starter PDF with GST, full payment and zero outstanding balance" width="440" />
 
-## Subscription Lifecycle
+[Compare the open and paid documents](docs/SHOWCASE.md#billing-and-financial-documents) · [Inspect the ledger](docs/SHOWCASE.md#financial-ledger)
+
+## Architecture
 
 ```mermaid
-stateDiagram-v2
-    [*] --> trialing : trial_days > 0
-    [*] --> active : trial_days == 0
-    trialing --> active : Trial converts
-    active --> paused : Customer pauses
-    paused --> active : Customer resumes
-    active --> past_due : Payment fails
-    past_due --> active : Dunning retry / payment succeeds
-    past_due --> suspended : Max retries exceeded
-    suspended --> active : Balance settled
-    active --> cancelled : Cancelled
-    paused --> cancelled : Cancelled
-    past_due --> cancelled : Cancelled
-    active --> expired : Period ends
+flowchart TD
+    Browser["Browser"] --> UI["React SPA served by Nginx"]
+    UI -->|API proxy| API["FastAPI routes"]
+    API --> Auth["JWT and role checks on protected routes"]
+    Auth --> Services["Application services"]
+    Services --> DB[("PostgreSQL")]
+    Services --> PDF["ReportLab PDF"]
+    Services --> Gateway["Fake gateway or Razorpay adapter"]
+    Services --> Queue[("Redis")]
+    Beat["Celery Beat"] --> Queue
+    Queue --> Worker["Celery worker"]
+    Worker --> Services
+    Worker --> Mail["SMTP to local Mailpit"]
 ```
 
-See [docs/architecture/subscription-lifecycle.md](docs/architecture/subscription-lifecycle.md) for transition validation and proration rules.
+The API and worker share one Python codebase and database. Beat schedules scans for renewals, overdue invoices and payment retries. The worker runs them and delivers queued mail. Scheduled dunning models failed attempts and possible suspension. It does not automatically charge a saved card.
 
----
+| Responsibility | Implementation |
+| --- | --- |
+| Web portals | React 19, Vite, React Router, Tailwind CSS, Axios and Chart.js |
+| API and access | Python 3.12 in Docker, FastAPI, Pydantic, bcrypt and PyJWT access and refresh tokens |
+| Persistence | PostgreSQL 16, async SQLAlchemy, asyncpg and Alembic |
+| Jobs and documents | Celery, Redis 7, ReportLab and Mailpit for local SMTP capture |
+| Delivery and checks | Docker Compose, Nginx, Pytest, HTTPX, Oxlint and GitHub Actions |
 
-## Billing & Payment Workflow
+[Role checks](backend/app/api/deps.py) protect staff and admin operations. Customers can verify their email and reset a password with one-time tokens. The API checks invoice ownership before allowing customer downloads.
 
-1. **Plan Subscription or One-Time Invoice:** A customer subscribes to an active plan (optionally applying a coupon) or staff generates a one-time invoice.
-2. **Decimal Monetary Calculation (`billing_math.py`):** All prices are stored as integer **paise** (`1 INR = 100 paise`). Coupon discounts apply before configurable GST (`tax_configurations`), and mid-cycle plan switches generate `proration_credit` and `proration_charge` line items with consistent tax handling.
-3. **Payment Settlement / Simulation:**
-   - In development (`fake_gateway_mode=True`), customers can test both `succeeded` and `failed` outcomes via `POST /api/invoices/{id}/simulate-payment`.
-   - Staff can record partial or full manual payments (`POST /api/invoices/{id}/record-payment`) and process refunds (`POST /api/payments/{id}/refund`).
-4. **Ledger & Notifications:** Every invoice, payment, and refund appends an entry to `ledger_entries`, emits a `billing_events` record, and queues an email notification via Celery.
+A customer owns subscriptions and invoices. A subscription links to a plan and its billing cycles. One-time invoices can stand alone. Payments reference invoices, and refunds reference both the payment and invoice. [Explore the data model, state transitions and job schedule](docs/architecture/system-architecture.md).
 
----
+## Quick start
 
-## Database & API Overview
+Use Git and Docker Desktop with Compose v2 on a trusted local machine. These PowerShell instructions assume a fresh checkout and unused ports. For the published default branch, use `git clone https://github.com/Madhumita-DevCraft/BillWise.git`. The command below requires the stabilization branch to be published. If it exists only locally, skip cloning and use the existing stabilization checkout.
 
-- **Database Schema:** 18 PostgreSQL tables managed across 4 Alembic migrations ([docs/architecture/database-design.md](docs/architecture/database-design.md)).
-- **API Reference:** Interactive Swagger UI is served at `http://localhost:8000/docs` when running, and all endpoints are summarized in [docs/api/api-overview.md](docs/api/api-overview.md).
-
----
-
-## Project Directory Structure
-
-```text
-BILLWISE/
-├── backend/
-│   ├── alembic/                  # Alembic env & 4 schema migrations
-│   ├── app/
-│   │   ├── api/                  # FastAPI routers & RBAC dependencies
-│   │   ├── core/                 # Config, DB, security, billing_math, celery_app
-│   │   ├── jobs/                 # Renewal/dunning scanners & Celery tasks
-│   │   ├── models/               # SQLAlchemy models & enums
-│   │   ├── schemas/              # Pydantic schemas
-│   │   └── services/             # Business services & ReportLab PDF generator
-│   ├── scripts/                  # Seed & verification scripts
-│   ├── tests/                    # Pytest test suite
-│   ├── Dockerfile
-│   └── requirements.txt
-├── frontend/
-│   ├── public/                   # favicon.svg
-│   ├── src/
-│   │   ├── api/                  # Axios client with refresh-token interceptor
-│   │   ├── components/           # BillWiseLogo, DashboardShell, Navbar, modals
-│   │   ├── context/              # AuthContext
-│   │   └── pages/                # Landing, Pricing, Login, Register, Dashboards
-│   ├── Dockerfile
-│   ├── nginx.conf
-│   └── package.json
-├── docs/
-│   ├── api/                      # API overview
-│   ├── architecture/             # System, backend, frontend, DB, lifecycle docs
-│   ├── screenshots/              # Application screenshot directory
-│   └── setup/                    # Development setup guide
-├── .env.example
-├── CHANGELOG.md
-├── CONTRIBUTING.md
-└── docker-compose.yml
+```powershell
+git clone --branch feat/billwise-stabilization https://github.com/Madhumita-DevCraft/BillWise.git
+Set-Location BillWise
+git branch --show-current
 ```
 
----
+In the stabilization checkout, start here from the repository root.
 
-## Getting Started (Docker Recommended)
+```powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+```
 
-### Prerequisites
-- Docker Desktop (or Docker Engine + Docker Compose v2)
+Edit the local `.env` before startup. The [template](.env.example) selects production and external SMTP settings by default.
 
-### Run the Complete Stack
+- Set `APP_ENV=development`, `POSTGRES_DB=billwise` and a local `POSTGRES_USER`. Choose a random URL-safe `POSTGRES_PASSWORD` and independent strong `SECRET_KEY` and `JWT_SECRET_KEY` values. Keep this file private.
+- Set `SMTP_HOST=mailpit`, `SMTP_PORT=1025` and `SMTP_USE_TLS=false`. Leave gateway and external mail credentials blank. Keep `FAKE_GATEWAY_MODE=true`.
+- [Compose](docker-compose.yml) builds the database URL from the PostgreSQL settings and supplies Redis internally. It forwards `SECRET_KEY` as the JWT signing fallback. Only explicitly mapped settings reach containers.
 
-1. Copy the environment template:
-   ```bash
-   cp .env.example .env
-   ```
-2. Build and start all 7 services (`db`, `redis`, `mailpit`, `api`, `worker`, `beat`, `frontend`):
-   ```bash
-   docker compose up -d --build
-   ```
-3. Open the application:
-   - **Web Application:** `http://localhost:5173`
-   - **API Swagger Docs:** `http://localhost:8000/docs`
-   - **Mailpit Email Inbox:** `http://localhost:8025`
+```powershell
+docker compose up -d --build
+docker compose logs --tail 30 api
+```
 
-### Seeded Demo Accounts (Development Only)
-The `api` container runs `alembic upgrade head && python -m scripts.seed` on startup. The `/login` page includes quick-access buttons for local testing:
-- **Customer:** `customer@billwise.com` / `customer123`
-- **Staff:** `staff@billwise.com` / `staff123`
-- **Admin:** `admin@billwise.com` / `admin123`
+The API runs `alembic upgrade head` and `python -m scripts.seed` before Uvicorn starts. Open the [web app](http://localhost:5173), [API health check](http://localhost:8000/health), [Swagger UI](http://localhost:8000/docs) or [Mailpit inbox](http://localhost:8025). Use local sign-in shortcuts only with disposable data.
 
----
+Stop with `docker compose down` to retain PostgreSQL data. [Manual development setup](docs/setup/development-setup.md) covers running the app processes outside Docker.
 
-## Manual Local Setup
+## Isolated demo
 
-See [docs/setup/development-setup.md](docs/setup/development-setup.md) for running Python/FastAPI, Celery Worker/Beat, and Vite locally outside Docker.
+The [demo override](docker-compose.demo.yml) points the API, worker and Beat at `billwise_demo`. Use a separate Compose project so its PostgreSQL volume and Redis queue stay separate from development. Stop the standard stack first to free the host ports. Keep the local settings above.
 
----
+```powershell
+docker compose down
+$demo = @('-p','billwise-portfolio','-f','docker-compose.yml','-f','docker-compose.demo.yml')
+docker compose @demo up -d --wait db redis mailpit
+# First use only, on this new demo volume
+docker compose @demo exec db sh -c 'createdb -U $POSTGRES_USER billwise_demo'
+docker compose @demo up -d --build api frontend
+docker compose @demo logs -f api
+```
 
-## Environment Configuration
+Wait for application startup, then press Ctrl+C to leave the log viewer. The API automatically migrates and runs the [fictional seed](backend/scripts/seed_demo_sanitized.py). On repeat starts skip `createdb`. If creation or migration fails, check the project and database before continuing.
 
-All settings are loaded from `.env` via `backend/app/core/config.py`. See [`.env.example`](.env.example) for required and optional variables (`DATABASE_URL`, `REDIS_URL`, `SECRET_KEY` / `JWT_SECRET_KEY`, `RAZORPAY_*`, `COMPANY_*`, `SMTP_*`). Never commit `.env` or real secrets.
+```powershell
+docker compose @demo up -d worker beat
+```
 
----
+| Fresh seed | Counts before user activity or scheduled jobs |
+| --- | --- |
+| Catalog and accounts | 5 plans, 20 customers, 20 subscriptions |
+| Billing | 15 invoices, 11 payments, 1 refund, 27 ledger entries |
+| Operations | 12 simulated servers, 19 mocked notifications |
+
+The demo uses fake payments and local Mailpit. It blocks live order creation, restricts external SMTP dispatch and protects shared demo accounts from admin edits. It still permits data changes. Cloud servers are database records with simulated quotas. No AWS, Azure or Google Cloud resources are provisioned.
+
+Return to standard development in the same shell with the following commands.
+
+```powershell
+docker compose @demo down
+docker compose up -d
+```
 
 ## Testing
 
-### Backend Test Suite (inside Docker API container)
-```bash
-docker compose exec api pytest -v
+[Regression tests](backend/tests) cover concurrent payments, duplicate captures, late failures, PDF snapshots, price grandfathering, quota checks, role permissions and one-time email verification and password reset tokens. [GitHub Actions](.github/workflows/ci.yml) defines backend and frontend jobs. The suite defines 63 cases including parameterized transitions. This is a test inventory, independent of CI status.
+
+**Use a disposable database.** The [test fixture](backend/tests/conftest.py) changes subscription state. Stop any running stack to free ports, then run from the root with the local settings above. Each run creates a separate project and volume.
+
+```powershell
+$testProject = 'bwtest-' + [guid]::NewGuid().ToString('N')
+$previousDb = $env:POSTGRES_DB
+$env:POSTGRES_DB = 'billwise_test'
+try {
+    docker compose -p $testProject up -d --wait db redis
+    if ($LASTEXITCODE -ne 0) { throw 'Test services failed to start' }
+    docker compose -p $testProject run --build --rm -e APP_ENV=test api sh -c 'alembic upgrade head && python -m scripts.seed && pytest -v'
+} finally {
+    docker compose -p $testProject down
+    $env:POSTGRES_DB = $previousDb
+}
 ```
 
-### Frontend Lint & Production Build
-```bash
-cd frontend
-npm run lint
-npm run build
+The test volume remains under the generated project name. For frontend checks use Node.js 22 with npm.
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run lint
+npm.cmd run build
+Set-Location ..
 ```
 
----
+## Deployment and boundaries
 
-## Security & Authentication
+- **Earlier deployment** · [Vercel frontend](https://bill-wise-taupe-alpha.vercel.app/) and [Render API](https://billwise-api-h8p6.onrender.com/docs). The [Render blueprint](render.yaml) includes PostgreSQL and Redis but omits the worker and Beat. Continuous scheduling and queued email delivery are unverified there.
+- **Stabilization branch** · Redeployment is pending. Keep privileged access private pending review of account recovery data in notifications. The [deployment guide](docs/setup/deployment-guide.md) covers environment separation and release checks. Razorpay order creation and signed webhooks have an adapter and contract tests. End-to-end sandbox settlement remains unverified. Refunds record local accounting entries.
+- **Reporting** · [Admin analytics](backend/app/api/admin.py) uses current catalog prices for MRR and renewal projections. Those figures can differ from grandfathered invoices.
+- **Historical balances** · The [reconciliation utility](backend/scripts/reconcile_invoices.py) defaults to inspection of paid invoices whose recorded payment falls short. This narrow check cannot certify the entire ledger. The demo's refunded fixture still shows a fully paid invoice, unlike a runtime refund.
 
-- Passwords are hashed with `bcrypt`.
-- Authentication uses short-lived JWT access tokens (`30` minutes default) and `7`-day refresh tokens with automatic Axios refresh rotation.
-- Role-based guards (`require_admin`, `require_staff_or_admin`) protect administrative and staff endpoints, while customer endpoints enforce `customer.user_id == current_user.id`.
-- Webhook verification checks Razorpay HMAC signatures when gateway secrets are configured.
+## Origins and further reading
 
----
+BillWise began as a collaborative **Infosys Springboard Internship 7.0** project. Credit for the original application belongs to the internship team. After the internship, **Madhumita Saha** refined the Heritage Forest portals and contributed billing safeguards, authentication improvements, regression tests and demo isolation on this branch. These personal enhancements carry no implied Infosys endorsement.
 
-## Current Limitations & Future Improvements
+[Repository](https://github.com/Madhumita-DevCraft/BillWise) · [Engineering decisions](DECISIONS.md) · [Manual walkthrough](docs/FINAL_MANUAL_TESTING_GUIDE.md) · [API overview](docs/api/api-overview.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Reference attribution](docs/REFERENCE_ATTRIBUTION.md)
 
-- **Simulated Payments by Default:** `fake_gateway_mode` defaults to `True` for safe local testing; live Razorpay checkout requires valid merchant credentials and production webhook URLs.
-- **Email Delivery in Development:** Docker Compose routes emails to Mailpit (`http://localhost:8025`). Production deployment requires external SMTP credentials (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`).
-- **CORS Origins:** `backend/app/main.py` currently whitelists `localhost:5173` and `localhost:3000`; production origins should be configured via environment settings before public deployment.
-- **Frontend Code Splitting:** Vite reports a chunk-size advisory (`>500 kB` single JS bundle) due to `chart.js` and portal bundles; route-level `React.lazy` splitting can reduce initial bundle size.
-
----
-
-## Documentation Index
-
-- [System Architecture](docs/architecture/system-architecture.md)
-- [Backend Architecture](docs/architecture/backend-architecture.md)
-- [Frontend Architecture](docs/architecture/frontend-architecture.md)
-- [Database Design](docs/architecture/database-design.md)
-- [Subscription Lifecycle](docs/architecture/subscription-lifecycle.md)
-- [API Overview](docs/api/api-overview.md)
-- [Development Setup](docs/setup/development-setup.md)
-- [User Testing Manual](docs/USER_TESTING_MANUAL.md)
-
----
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
+No standalone project license was found in this checkout.
