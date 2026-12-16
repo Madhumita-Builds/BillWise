@@ -67,6 +67,7 @@ async def list_subscriptions(
             "plan_name": s.plan.name if s.plan else None,
             "plan_code": s.plan.code if s.plan else None,
             "plan_price_minor": s.plan.price_minor if s.plan else 0,
+            "agreed_price_minor": s.agreed_price_minor,
             "status": s.status.value,
             "current_period_start": s.current_period_start,
             "current_period_end": s.current_period_end,
@@ -88,20 +89,6 @@ async def create_subscription(
     customer = await user_repo.get_customer_by_user_id(current_user.id)
     if not customer:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer profile not found")
-
-    existing_stmt = (
-        select(Subscription)
-        .where(
-            Subscription.customer_id == customer.id,
-            Subscription.status.notin_([SubscriptionStatus.CANCELLED, SubscriptionStatus.EXPIRED]),
-        )
-        .order_by(Subscription.created_at.desc())
-    )
-    if (await session.execute(existing_stmt)).scalars().first():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You already have an active subscription. Use change-plan instead.",
-        )
 
     service = SubscriptionService(session)
     try:

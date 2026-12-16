@@ -1,8 +1,11 @@
+import csv
+import io
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,7 +29,7 @@ from app.services.catalog_service import CatalogError, CatalogService, compute_t
 from app.services.ledger_service import LedgerService
 from app.services.notification_service import NotificationService
 from app.services.payment_service import PaymentService
-from app.services.pdf_service import PDFInvoiceGenerator
+from app.services.pdf_service import PDFInvoiceGenerator, build_invoice_billing_snapshot
 
 router = APIRouter(prefix="/api/invoices", tags=["invoices"])
 payments_ops_router = APIRouter(prefix="/api/payments", tags=["payments"])
@@ -158,6 +161,47 @@ async def list_all_invoices(
     return [_serialize_invoice(inv) for inv in invoices]
 
 
+@router.get("/export.csv", dependencies=[Depends(require_staff_or_admin)])
+async def export_invoices_csv(
+    status_filter: InvoiceStatus | None = Query(default=None, alias="status"),
+    q: str | None = Query(default=None),
+    customer_id: UUID | None = Query(default=None),
+    limit: int = Query(default=500, ge=1, le=2000),
+    session: AsyncSession = Depends(get_db),
+):
+    stmt = select(Invoice).order_by(Invoice.created_at.desc()).limit(limit)
+    if customer_id is not None:
+        stmt = stmt.where(Invoice.customer_id == customer_id)
+    if status_filter is not None:
+        stmt = stmt.where(Invoice.status == status_filter)
+    if q:
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Invoice.number.ilike(pattern), Invoice.notes.ilike(pattern)))
+    invoices = (await session.execute(stmt)).scalars().all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["number", "customer_id", "status", "currency", "total_minor", "paid_minor", "outstanding_minor", "issued_at", "due_at", "paid_at"])
+    for inv in invoices:
+        writer.writerow([
+            inv.number,
+            str(inv.customer_id),
+            inv.status.value,
+            inv.currency,
+            inv.total_minor,
+            inv.paid_minor,
+            inv.outstanding_minor,
+            inv.issued_at.isoformat() if inv.issued_at else "",
+            inv.due_at.isoformat() if inv.due_at else "",
+            inv.paid_at.isoformat() if inv.paid_at else "",
+        ])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="billwise-invoices.csv"'},
+    )
+
+
 @router.get("/me")
 async def get_my_invoices(
     session: AsyncSession = Depends(get_db),
@@ -209,6 +253,14 @@ async def create_one_time_invoice(
     total_minor = taxable_minor + tax_minor
 
     now = datetime.now(timezone.utc)
+    owner_user = await session.get(User, customer.user_id)
+    billing_snapshot = build_invoice_billing_snapshot(
+        customer_name=customer.name,
+        customer_email=owner_user.email if owner_user else "",
+        customer_company=customer.company_name,
+        customer_address=customer.billing_address,
+        customer_gstin=customer.gstin,
+    )
     inv_repo = InvoiceRepository(session)
     invoice_number = await inv_repo.generate_invoice_number()
     invoice = Invoice(
@@ -226,6 +278,7 @@ async def create_one_time_invoice(
         paid_minor=total_minor if total_minor == 0 else 0,
         coupon_code=applied_coupon,
         notes=data.notes,
+        billing_snapshot=billing_snapshot,
         issued_at=now,
         due_at=now + timedelta(days=data.due_days),
         paid_at=now if total_minor == 0 else None,
@@ -294,6 +347,11 @@ async def create_payment_order(
     current_user: User = Depends(get_current_user),
 ):
     """Initiates checkout by creating a payment order with the gateway."""
+    if settings.demo_mode and not settings.fake_gateway_mode:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Live payment gateway orders are disabled in demo mode.",
+        )
     await _authorize_invoice(invoice_id, session, current_user)
     service = PaymentService(session)
     try:
@@ -393,22 +451,46 @@ async def download_invoice_pdf(
         current_user,
         forbidden_detail="Not authorized to download this invoice",
     )
-    user_repo = UserRepository(session)
-    customer = await user_repo.get_customer_by_id(invoice.customer_id)
-    customer_email = current_user.email
-    if customer:
-        owner_user = await session.get(User, customer.user_id)
-        if owner_user:
-            customer_email = owner_user.email
-    customer_name = customer.name if customer else "Valued Customer"
+    snap = invoice.billing_snapshot if isinstance(invoice.billing_snapshot, dict) else None
+    if snap:
+        customer_name = snap.get("customer_name") or "Valued Customer"
+        customer_email = snap.get("customer_email") or current_user.email
+        customer_company = snap.get("customer_company")
+        customer_address = snap.get("customer_address")
+        customer_gstin = snap.get("customer_gstin")
+        seller_name = snap.get("seller_name")
+        seller_address = snap.get("seller_address")
+        seller_gstin = snap.get("seller_gstin")
+        seller_support_email = snap.get("seller_support_email")
+    else:
+        # Legacy fallback for pre-migration invoices without billing_snapshot
+        user_repo = UserRepository(session)
+        customer = await user_repo.get_customer_by_id(invoice.customer_id)
+        customer_email = current_user.email
+        if customer:
+            owner_user = await session.get(User, customer.user_id)
+            if owner_user:
+                customer_email = owner_user.email
+        customer_name = customer.name if customer else "Valued Customer"
+        customer_company = customer.company_name if customer else None
+        customer_address = customer.billing_address if customer else None
+        customer_gstin = customer.gstin if customer else None
+        seller_name = None
+        seller_address = None
+        seller_gstin = None
+        seller_support_email = None
 
     pdf_bytes = PDFInvoiceGenerator.generate(
         invoice=invoice,
         customer_name=customer_name,
         customer_email=customer_email,
-        customer_company=customer.company_name if customer else None,
-        customer_address=customer.billing_address if customer else None,
-        customer_gstin=customer.gstin if customer else None,
+        customer_company=customer_company,
+        customer_address=customer_address,
+        customer_gstin=customer_gstin,
+        seller_name=seller_name,
+        seller_address=seller_address,
+        seller_gstin=seller_gstin,
+        seller_support_email=seller_support_email,
     )
 
     return Response(

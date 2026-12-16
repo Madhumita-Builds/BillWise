@@ -21,6 +21,28 @@ def format_currency(paise: int, currency: str = "INR") -> str:
     return f"{sign}{prefix} {rupees:,.2f}"
 
 
+def build_invoice_billing_snapshot(
+    *,
+    customer_name: str | None,
+    customer_email: str | None,
+    customer_company: str | None = None,
+    customer_address: str | None = None,
+    customer_gstin: str | None = None,
+) -> dict:
+    """Capture immutable buyer and seller billing identity at invoice issuance."""
+    return {
+        "customer_name": customer_name or "Valued Customer",
+        "customer_email": customer_email or "",
+        "customer_company": customer_company,
+        "customer_address": customer_address,
+        "customer_gstin": customer_gstin,
+        "seller_name": settings.company_name,
+        "seller_address": settings.company_address,
+        "seller_gstin": settings.company_gstin,
+        "seller_support_email": settings.support_email,
+    }
+
+
 class PDFInvoiceGenerator:
     """Generates printable PDF invoices entirely in-memory using ReportLab."""
 
@@ -32,6 +54,10 @@ class PDFInvoiceGenerator:
         customer_company: str | None = None,
         customer_address: str | None = None,
         customer_gstin: str | None = None,
+        seller_name: str | None = None,
+        seller_address: str | None = None,
+        seller_gstin: str | None = None,
+        seller_support_email: str | None = None,
     ) -> bytes:
         buffer = io.BytesIO()
         doc = SimpleDocTemplate(
@@ -97,16 +123,21 @@ class PDFInvoiceGenerator:
             textColor=status_color,
         )
 
-        # 1. Header: Configurable Seller Details & Status Badge
-        seller_lines = [escape(settings.company_address)]
-        if settings.company_gstin:
-            seller_lines.append(f"GSTIN: {escape(settings.company_gstin)}")
-        seller_lines.append(f"Support: {escape(settings.support_email)}")
+        # 1. Header: Snapshotted (or current fallback) Seller Details & Status Badge
+        eff_seller_name = seller_name or settings.company_name
+        eff_seller_address = seller_address if seller_address is not None else settings.company_address
+        eff_seller_gstin = seller_gstin if seller_gstin is not None else settings.company_gstin
+        eff_seller_support = seller_support_email or settings.support_email
+
+        seller_lines = [escape(eff_seller_address)] if eff_seller_address else []
+        if eff_seller_gstin:
+            seller_lines.append(f"GSTIN: {escape(eff_seller_gstin)}")
+        seller_lines.append(f"Support: {escape(eff_seller_support)}")
 
         header_table = Table(
             [
                 [
-                    Paragraph(escape(settings.company_name.upper()), title_style),
+                    Paragraph(escape(eff_seller_name.upper()), title_style),
                     Paragraph(f"[{invoice.status.value.upper()}]", badge_style),
                 ],
                 [

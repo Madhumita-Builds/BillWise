@@ -44,13 +44,13 @@ def test_decimal_tax_and_discount_calculations():
 
 
 @pytest.mark.anyio
-async def test_staff_and_customer_rbac_and_billing_lifecycle():
+async def test_staff_and_customer_rbac_and_billing_lifecycle(portal_passwords):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # 1. Login as Staff
         staff_login = await client.post(
             "/api/auth/login",
-            json={"email": "staff@billwise.com", "password": "staff123"},
+            json={"email": "staff@billwise.com", "password": portal_passwords["staff"]},
         )
         assert staff_login.status_code == 200
         staff_headers = {"Authorization": f"Bearer {staff_login.json()['access_token']}"}
@@ -64,7 +64,7 @@ async def test_staff_and_customer_rbac_and_billing_lifecycle():
         # 2. Login as Customer -> cannot access /api/customers
         cust_login = await client.post(
             "/api/auth/login",
-            json={"email": "customer@billwise.com", "password": "customer123"},
+            json={"email": "customer@billwise.com", "password": portal_passwords["customer"]},
         )
         assert cust_login.status_code == 200
         cust_headers = {"Authorization": f"Bearer {cust_login.json()['access_token']}"}
@@ -138,6 +138,17 @@ async def test_staff_and_customer_rbac_and_billing_lifecycle():
         )
         assert refund_res.status_code == 200
         assert refund_res.json()["amount_minor"] == 4440
+        partial = (await client.get(f"/api/invoices/{inv['id']}", headers=staff_headers)).json()
+        assert partial["status"] == "partially_paid" and partial["outstanding_minor"] == 4440
+        remaining = await client.post(
+            f"/api/payments/{p1.json()['id']}/refund", headers=staff_headers,
+            json={"amount_minor": 5000, "reason": "Complete reversal"},
+        )
+        assert remaining.status_code == 200
+        reopened = (await client.get(f"/api/invoices/{inv['id']}", headers=staff_headers)).json()
+        assert reopened["status"] == "open" and reopened["paid_minor"] == 0
+        assert reopened["outstanding_minor"] == inv["total_minor"]
+        assert reopened["paid_at"] is None
 
 
 def test_proration_downgrade_and_yearly_period_math():
@@ -212,13 +223,13 @@ def test_all_seven_email_templates_render():
 
 
 @pytest.mark.anyio
-async def test_dynamic_plan_visibility_and_proration_tax_and_smtp():
+async def test_dynamic_plan_visibility_and_proration_tax_and_smtp(portal_passwords):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # 1. Admin creates a brand new plan
         admin_login = await client.post(
             "/api/auth/login",
-            json={"email": "admin@billwise.com", "password": "admin123"},
+            json={"email": "admin@billwise.com", "password": portal_passwords["admin"]},
         )
         assert admin_login.status_code == 200
         admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
@@ -267,7 +278,8 @@ async def test_dynamic_plan_visibility_and_proration_tax_and_smtp():
             customer = await users.get_customer_by_user_id(cust_user.id)
             svc = SubscriptionService(session)
             sub = await svc.create_subscription(customer.id, "starter")
-            await svc.change_status(sub.id, S.ACTIVE)
+            if sub.status == S.TRIALING:
+                sub, _ = await svc.renew_subscription(sub.id, effective_at=sub.current_period_end)
             _, proration_inv = await svc.change_plan(
                 sub.id,
                 "pro",

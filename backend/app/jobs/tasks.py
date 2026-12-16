@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 @celery_app.task(name="tasks.process_billing_renewals", bind=True, max_retries=3, default_retry_delay=60)
 def process_billing_renewals_task(self):
     """Celery background worker task for scanning and renewing due subscriptions."""
+    if settings.public_demo:
+        return {"status": "disabled"}
     logger.info("Executing Celery task: process_billing_renewals_task")
     try:
         count = asyncio.run(process_due_renewals())
@@ -31,6 +33,8 @@ def process_billing_renewals_task(self):
 @celery_app.task(name="tasks.process_dunning_retries", bind=True, max_retries=3, default_retry_delay=60)
 def process_dunning_retries_task(self, simulate_success: bool = False):
     """Celery background worker task for dunning retry execution."""
+    if settings.public_demo:
+        return {"status": "disabled"}
     logger.info("Executing Celery task: process_dunning_retries_task")
     try:
         count = asyncio.run(process_dunning_retries(simulate_success=simulate_success))
@@ -44,6 +48,8 @@ def process_dunning_retries_task(self, simulate_success: bool = False):
 @celery_app.task(name="tasks.mark_overdue_invoices", bind=True, max_retries=3, default_retry_delay=60)
 def mark_overdue_invoices_task(self):
     """Celery background worker task to mark past-due invoices as OVERDUE."""
+    if settings.public_demo:
+        return {"status": "disabled"}
     logger.info("Executing Celery task: mark_overdue_invoices_task")
     try:
         count = asyncio.run(mark_overdue_invoices())
@@ -65,7 +71,9 @@ async def _deliver_notification(
         if notif and notif.status == NotificationStatus.SENT:
             return "already_sent"
 
-        if not settings.smtp_host:
+        if event_type.startswith("auth."):
+            return "ignored"
+        if not settings.smtp_allowed:
             if notif:
                 notif.status = NotificationStatus.MOCKED
                 await session.commit()
@@ -104,6 +112,8 @@ def send_billing_notification_task(
     notification_id: str | None = None,
 ):
     """Async email notification dispatcher with idempotent status tracking."""
+    if settings.public_demo:
+        return {"status": "disabled"}
     try:
         result_status = asyncio.run(
             _deliver_notification(notification_id, recipient_email, subject, event_type, details)

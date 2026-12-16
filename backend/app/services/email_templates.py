@@ -14,6 +14,8 @@ def render_email_template(event_type: str, subject: str, details: dict | None = 
             return "N/A"
         return f"Rs. {minor / 100:,.2f}"
 
+    link = ""
+    origin = settings.frontend_url.rstrip("/")
     if event_type == "user.registered":
         name = info.get("name", "Customer")
         text = (
@@ -75,10 +77,34 @@ def render_email_template(event_type: str, subject: str, details: dict | None = 
             f"Automated payment retry #{attempt} for invoice {inv_num} completed with status: {outcome}.\n\n"
             f"Support: {support}"
         )
+    elif event_type == "auth.password_reset":
+        token = info.get("reset_token", "")
+        link = f"{origin}/reset-password#token={token}"
+        mins = info.get("expires_minutes", 30)
+        text = (
+            f"Hello,\n\n"
+            f"We received a request to reset your {company} password.\n"
+            f"Reset your password within {mins} minutes:\n{link}\n\n"
+            f"If you did not request this, you can safely ignore this email.\n"
+            f"Support: {support}"
+        )
+    elif event_type == "auth.email_verification":
+        token = info.get("verification_token", "")
+        link = f"{origin}/verify-email#token={token}"
+        hours = info.get("expires_hours", 24)
+        text = (
+            f"Hello,\n\n"
+            f"Please verify your {company} email address within {hours} hours:\n{link}\n\n"
+            f"Support: {support}"
+        )
     else:
         text = f"Hello,\n\nBilling update from {company}: {subject}\n\nSupport: {support}"
 
     html_paragraphs = "".join(f"<p>{escape(line)}</p>" for line in text.split("\n") if line.strip())
+    if link:
+        html_paragraphs = html_paragraphs.replace(
+            escape(link), f'<a href="{escape(link)}">Open secure link</a>'
+        )
     html = (
         f"<html><body style='font-family:sans-serif;color:#0f172a;line-height:1.5'>"
         f"<h2 style='color:#2563eb'>{escape(company)}</h2>"

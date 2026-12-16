@@ -13,10 +13,7 @@ Thank you for contributing to BillWise. Please follow these guidelines to keep t
 
 ## Verification Checklist Before Opening a PR
 
-- Backend tests pass:
-  ```bash
-  docker compose exec api pytest -v
-  ```
+- Follow the [disposable database test workflow](README.md#testing). Running tests changes fixture accounts and subscriptions.
 - Frontend production build and lint pass:
   ```bash
   cd frontend

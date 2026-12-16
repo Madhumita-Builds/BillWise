@@ -51,7 +51,7 @@ async def test_pdf_generator_in_memory():
 
 
 @pytest.mark.anyio
-async def test_download_invoice_pdf_http_endpoint():
+async def test_download_invoice_pdf_http_endpoint(portal_passwords):
     """Verify GET /api/invoices/{id}/pdf endpoint streams PDF with correct headers and IDOR security."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -72,7 +72,8 @@ async def test_download_invoice_pdf_http_endpoint():
             service = SubscriptionService(session)
 
             sub = await service.create_subscription(customer.id, "starter")
-            await service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+            if sub.status == SubscriptionStatus.TRIALING:
+                sub, _ = await service.renew_subscription(sub.id, effective_at=sub.current_period_end)
             _, invoice = await service.change_plan(sub.id, "pro")
             assert invoice is not None
             invoice_id = str(invoice.id)
@@ -113,7 +114,7 @@ async def test_download_invoice_pdf_http_endpoint():
         # 5. Admin Authorization: Admin can download any customer's invoice
         admin_login = await client.post("/api/auth/login", json={
             "email": "admin@billwise.com",
-            "password": "admin123"
+            "password": portal_passwords["admin"]
         })
         assert admin_login.status_code == 200
         admin_token = admin_login.json()["access_token"]

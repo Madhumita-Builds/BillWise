@@ -28,12 +28,17 @@ class Subscription(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             unique=True,
             postgresql_where=text("status = 'active'"),
         ),
+        CheckConstraint(
+            "agreed_price_minor IS NULL OR agreed_price_minor >= 0",
+            name="ck_subscriptions_agreed_price_non_negative",
+        ),
     )
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("customers.id", ondelete="CASCADE"), index=True
     )
     plan_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("plans.id"))
+    agreed_price_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[SubscriptionStatus] = mapped_column(
         enum_type(SubscriptionStatus, "subscription_status"),
         default=SubscriptionStatus.TRIALING,

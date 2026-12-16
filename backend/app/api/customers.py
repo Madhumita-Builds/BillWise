@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import require_staff_or_admin
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import hash_password
 from app.models import Customer, Invoice, LedgerEntry, Subscription, User
@@ -22,7 +23,7 @@ router = APIRouter(
 
 class CustomerCreateRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=6)
+    password: str = Field(min_length=8)
     name: str = Field(min_length=2, max_length=255)
     phone: str | None = None
     company_name: str | None = None
@@ -89,7 +90,7 @@ async def create_customer(
     existing = (
         await session.execute(select(User).where(User.email == data.email.lower()))
     ).scalar_one_or_none()
-    if existing:
+    if existing or settings.reserved_account(data.email):
         raise HTTPException(status_code=400, detail="Email already registered")
 
     user = User(

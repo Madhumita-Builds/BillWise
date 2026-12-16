@@ -106,7 +106,7 @@ This guide compiles every core technical and system design question you can be a
 ### Q12: "What is a 'Salt' in password hashing and what attack does it neutralize?"
 > **Answer:**
 > "A salt is cryptographically random data generated and concatenated with the plaintext password before hashing.
-> Without a salt, two users with identical passwords (`'password123'`) would produce the exact same hash in the database. Attackers take advantage of this by pre-computing millions of common password hashes in lookup tables known as **Rainbow Tables**.
+> Without a salt, two users with identical passwords would produce the exact same hash in the database. Attackers take advantage of this by pre-computing millions of common password hashes in lookup tables known as **Rainbow Tables**.
 > With unique salts, even identical passwords produce completely unique hashes, completely neutralizing rainbow table lookup attacks."
 
 ---
@@ -424,12 +424,12 @@ This guide compiles every core technical and system design question you can be a
 > **Answer:**
 > "In BillWise, rather than manually attaching auth headers to every component API call:
 > 1. **Request Interceptor**: Intercepts every outgoing request, retrieves the access token from `localStorage`, and injects `headers.Authorization = 'Bearer ' + token`.
-> 2. **Response Interceptor (Transparent Token Rotation)**:
+> 2. **Response Interceptor (Access Token Refresh)**:
 >    * Listens for `401 Unauthorized` responses.
 >    * If a `401` occurs and hasn't been retried yet (`!originalRequest._retry`), it sets `_retry = true`.
 >    * It calls `/api/auth/refresh` using the stored `refresh_token`.
->    * Upon receiving fresh access and refresh tokens, it updates `localStorage`, rewires the original request's auth header, and replays the original API call.
->    * The customer never sees an error and never gets logged out mid-action."
+>    * Upon receiving a fresh access token, it updates `localStorage`, rewires the original request's auth header, and replays the original API call.
+>    * Invalid sessions require a fresh login."
 
 ---
 
@@ -619,12 +619,12 @@ This guide compiles every core technical and system design question you can be a
 > "The Admin Control Center provides real-time financial telemetry for executive decision-making:
 >
 > 1. **Real-time MRR & ARR**:
->    - Monthly Recurring Revenue (MRR) is calculated by summing `plan.price_minor` for all `SubscriptionStatus.ACTIVE` tenants. ARR is projected as `MRR * 12`.
+>    - Annualize active subscriptions at the agreed price, falling back to the catalog only for legacy null values. Divide aggregate ARR by twelve and round once to the nearest paise for MRR.
 > 2. **Chart.js Financial Visualizations**:
->    - We integrated `chart.js` and `react-chartjs-2` to render a 6-month historical MRR and tax-invoiced revenue growth line chart with smooth bezier curves and responsive hover tooltips.
+>    - We integrated `chart.js` and `react-chartjs-2` to render a 6-month net collections and tax-invoiced revenue growth line chart with smooth bezier curves and responsive hover tooltips.
 >    - A Doughnut chart visually communicates subscriber distribution across product tiers (Starter, Pro, Business, Enterprise).
 > 3. **Global Billing Calendar**:
->    - A dedicated analytics query fetches upcoming subscription renewal dates across all tenants for the next 30 days.
+>    - A dedicated analytics query fetches upcoming subscription renewal dates for up to 30 active or past-due subscriptions.
 >    - It renders a chronological renewal calendar showing the scheduled date, customer email, plan name, renewal fee in ₹, and status badge (`ACTIVE` vs `PAST_DUE`), allowing administrators to forecast cashflow and track impending churn risks."
 
 ---

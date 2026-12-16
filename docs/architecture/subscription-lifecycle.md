@@ -6,9 +6,9 @@ BillWise enforces subscription state transitions through `backend/app/services/s
 
 ```mermaid
 stateDiagram-v2
-    [*] --> trialing : Subscribe with trial_days > 0
+    [*] --> trialing : First eligible trial
     [*] --> active : Subscribe without trial
-    trialing --> active : Trial converts / payment settled
+    trialing --> active : Uncancelled trial reaches expiry
     trialing --> cancelled : Customer/Admin cancels
     active --> paused : Pause subscription
     paused --> active : Resume subscription
@@ -23,6 +23,8 @@ stateDiagram-v2
 ```
 
 ## Key Lifecycle Rules
+
+Each customer may use one trial across plans. The first eligible signup starts a trial without an invoice or paid cycle. Trial signup with a coupon is rejected. A switch during the trial retains the expiry date and produces no proration. At expiry, the scheduled scan starts the first calendar period and invoices the agreed price. Immediate or end-of-trial cancellation prevents billing. Later signups use normal billing.
 
 1. **Plan Snapshot Integrity:** Existing subscriptions link to `plan_id`, and issued invoices store line-item amounts and `tax_rate_percent` so later catalog edits do not alter historical invoices.
 2. **Calendar-Safe Renewal Windows:** Monthly and yearly periods use `python-dateutil` (`relativedelta`) rather than fixed 30-day approximations.

@@ -15,96 +15,63 @@ export default function Navbar({ variant = 'dark' }) {
   const homePath =
     user?.role === 'admin' ? '/admin' : user?.role === 'staff' ? '/staff' : '/dashboard';
 
+  const navLinkCls = isDark
+    ? 'px-3 py-1.5 rounded-md text-sm font-medium text-[#C5D5C8] hover:text-[#F4F3ED] hover:bg-[#1D392D] transition-colors'
+    : 'px-3 py-1.5 rounded-md text-sm font-medium text-[#526157] hover:text-[#202923] hover:bg-[#F0F2ED] transition-colors';
+
   return (
     <header
-      className={`sticky top-0 z-50 backdrop-blur-xl border-b transition-colors ${
+      className={`sticky top-0 z-50 border-b transition-colors ${
         isDark
-          ? 'bg-[#071A13]/85 border-[rgba(155,231,181,0.12)] text-[#F3F5EC]'
-          : 'bg-white/90 border-[#E2E8E4] text-[#171A2B]'
+          ? 'bg-[#142E25]/95 backdrop-blur-md border-[#3C5749]/70 text-[#F4F3ED]'
+          : 'bg-[#F4F3ED]/95 backdrop-blur-md border-[#DADFD8] text-[#202923]'
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 sm:h-[72px] gap-4">
+        <div className="flex items-center justify-between h-16 gap-4">
           <Link to={user ? homePath : '/'} className="shrink-0">
-            <BillWiseLogo size={34} variant={isDark ? 'dark' : 'light'} />
+            <BillWiseLogo size={32} variant={isDark ? 'dark' : 'light'} />
           </Link>
 
-          {/* Frosted-Glass Pill Center Navigation */}
-          <nav
-            aria-label="Primary navigation"
-            className={`hidden md:flex items-center gap-1 px-2 py-1.5 rounded-2xl border backdrop-blur-md ${
-              isDark
-                ? 'bg-[#0D281C]/75 border-[rgba(155,231,181,0.14)] text-[#A7B9AD]'
-                : 'bg-[#F4F9F6] border-[#E2E8E4] text-[#526359]'
-            }`}
-          >
+          {/* Clean Navigation Links */}
+          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1">
             {isLanding ? (
               <>
-                <a
-                  href="#features"
-                  className={`px-3.5 py-1.5 rounded-xl text-sm font-medium transition ${
-                    isDark ? 'hover:text-[#9BE7B5] hover:bg-white/5' : 'hover:text-[#071A13]'
-                  }`}
-                >
+                <a href="#features" className={navLinkCls}>
                   Features
                 </a>
-                <a
-                  href="#subscriptions"
-                  className={`px-3.5 py-1.5 rounded-xl text-sm font-medium transition ${
-                    isDark ? 'hover:text-[#9BE7B5] hover:bg-white/5' : 'hover:text-[#071A13]'
-                  }`}
-                >
-                  Subscriptions
+                <a href="#subscriptions" className={navLinkCls}>
+                  Lifecycle
                 </a>
-                <a
-                  href="#billing"
-                  className={`px-3.5 py-1.5 rounded-xl text-sm font-medium transition ${
-                    isDark ? 'hover:text-[#9BE7B5] hover:bg-white/5' : 'hover:text-[#071A13]'
-                  }`}
-                >
+                <a href="#billing" className={navLinkCls}>
                   Billing
                 </a>
-                <a
-                  href="#faq"
-                  className={`px-3.5 py-1.5 rounded-xl text-sm font-medium transition ${
-                    isDark ? 'hover:text-[#9BE7B5] hover:bg-white/5' : 'hover:text-[#071A13]'
-                  }`}
-                >
+                <a href="#faq" className={navLinkCls}>
                   FAQ
                 </a>
               </>
             ) : (
               user && (
-                <Link
-                  to={homePath}
-                  className={`px-3.5 py-1.5 rounded-xl text-sm font-medium transition ${
-                    isDark ? 'hover:text-[#9BE7B5] hover:bg-white/5' : 'hover:text-[#071A13]'
-                  }`}
-                >
+                <Link to={homePath} className={navLinkCls}>
                   Workspace
                 </Link>
               )
             )}
-            <Link
-              to="/pricing"
-              className={`px-3.5 py-1.5 rounded-xl text-sm font-medium transition ${
-                isDark ? 'hover:text-[#9BE7B5] hover:bg-white/5' : 'hover:text-[#071A13]'
-              }`}
-            >
+            <Link to="/pricing" className={navLinkCls}>
               Pricing
             </Link>
           </nav>
 
           {/* Right Actions */}
-          <div className="hidden md:flex items-center gap-3">
+          <div className="hidden md:flex items-center gap-2.5">
             {user ? (
               <>
                 <Link
                   to={homePath}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs font-semibold uppercase tracking-wider transition ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-semibold uppercase tracking-wider transition-colors ${
                     isDark
-                      ? 'bg-[#123B2A] border-[rgba(155,231,181,0.22)] text-[#9BE7B5] hover:border-[#9BE7B5]'
-                      : 'bg-[#E6F7EE] border-[#35B875]/30 text-[#153D2B]'
+                      ? 'bg-[#1D392D] border-[#3C5749] text-[#E3EBE2] hover:bg-[#294638]'
+                      : 'bg-[#E6F2E9] border-[#BDD9C5] text-[#236443] hover:bg-[#d8ebdd]'
                   }`}
                 >
                   {user.role === 'admin' ? (
@@ -119,10 +86,10 @@ export default function Navbar({ variant = 'dark' }) {
                 <button
                   type="button"
                   onClick={logout}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium transition cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${
                     isDark
-                      ? 'text-[#A7B9AD] hover:text-[#F3F5EC] hover:bg-white/5'
-                      : 'text-[#526359] hover:text-red-600 hover:bg-red-50'
+                      ? 'text-[#C5D5C8] hover:text-[#F4F3ED] hover:bg-[#1D392D]'
+                      : 'text-[#526157] hover:text-[#A33C35] hover:bg-[#FBE9E6]'
                   }`}
                 >
                   <LogOut className="w-4 h-4" />
@@ -133,17 +100,21 @@ export default function Navbar({ variant = 'dark' }) {
               <>
                 <Link
                   to="/login"
-                  className={`px-4 py-2 rounded-full text-sm font-semibold border transition ${
+                  className={`px-3.5 py-2 rounded-md text-sm font-medium transition-colors ${
                     isDark
-                      ? 'border-[rgba(155,231,181,0.28)] text-[#F3F5EC] hover:border-[#9BE7B5] hover:text-[#9BE7B5]'
-                      : 'border-[#E2E8E4] text-[#171A2B] hover:bg-[#E6F7EE]'
+                      ? 'text-[#F4F3ED] hover:bg-[#1D392D]'
+                      : 'text-[#202923] hover:bg-[#E3EBE2]/60'
                   }`}
                 >
-                  Login
+                  Sign in
                 </Link>
                 <Link
                   to="/register"
-                  className="fw-btn-primary px-5 py-2 text-sm"
+                  className={
+                    isDark
+                      ? 'hf-btn-dark-primary px-4 py-2 text-sm'
+                      : 'hf-btn-primary px-4 py-2 text-sm'
+                  }
                 >
                   Get Started
                 </Link>
@@ -155,12 +126,13 @@ export default function Navbar({ variant = 'dark' }) {
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className={`md:hidden p-2 rounded-xl border transition ${
+            className={`md:hidden p-2 rounded-md border transition-colors ${
               isDark
-                ? 'border-[rgba(155,231,181,0.2)] text-[#F3F5EC] hover:bg-[#123B2A]'
-                : 'border-[#E2E8E4] text-[#171A2B]'
+                ? 'border-[#3C5749] text-[#F4F3ED] hover:bg-[#1D392D]'
+                : 'border-[#C4CEC5] text-[#202923] hover:bg-[#F0F2ED]'
             }`}
             aria-label="Toggle navigation menu"
+            aria-expanded={mobileOpen}
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -170,10 +142,10 @@ export default function Navbar({ variant = 'dark' }) {
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div
-          className={`md:hidden border-t px-4 py-4 space-y-2 ${
+          className={`md:hidden border-t px-4 py-4 space-y-1.5 ${
             isDark
-              ? 'bg-[#0D281C] border-[rgba(155,231,181,0.12)] text-[#F3F5EC]'
-              : 'bg-white border-[#E2E8E4] text-[#171A2B]'
+              ? 'bg-[#1D392D] border-[#3C5749] text-[#F4F3ED]'
+              : 'bg-white border-[#DADFD8] text-[#202923]'
           }`}
         >
           {isLanding && (
@@ -181,28 +153,28 @@ export default function Navbar({ variant = 'dark' }) {
               <a
                 href="#features"
                 onClick={() => setMobileOpen(false)}
-                className="block px-3 py-2 rounded-xl text-sm font-medium hover:bg-white/5"
+                className="block px-3 py-2 rounded-md text-sm font-medium hover:bg-black/10"
               >
                 Features
               </a>
               <a
                 href="#subscriptions"
                 onClick={() => setMobileOpen(false)}
-                className="block px-3 py-2 rounded-xl text-sm font-medium hover:bg-white/5"
+                className="block px-3 py-2 rounded-md text-sm font-medium hover:bg-black/10"
               >
-                Subscriptions
+                Lifecycle
               </a>
               <a
                 href="#billing"
                 onClick={() => setMobileOpen(false)}
-                className="block px-3 py-2 rounded-xl text-sm font-medium hover:bg-white/5"
+                className="block px-3 py-2 rounded-md text-sm font-medium hover:bg-black/10"
               >
                 Billing
               </a>
               <a
                 href="#faq"
                 onClick={() => setMobileOpen(false)}
-                className="block px-3 py-2 rounded-xl text-sm font-medium hover:bg-white/5"
+                className="block px-3 py-2 rounded-md text-sm font-medium hover:bg-black/10"
               >
                 FAQ
               </a>
@@ -211,17 +183,22 @@ export default function Navbar({ variant = 'dark' }) {
           <Link
             to="/pricing"
             onClick={() => setMobileOpen(false)}
-            className="block px-3 py-2 rounded-xl text-sm font-medium hover:bg-white/5"
+            className="block px-3 py-2 rounded-md text-sm font-medium hover:bg-black/10"
           >
             Pricing
           </Link>
-          <div className="pt-3 border-t border-[rgba(155,231,181,0.12)] flex flex-col gap-2">
+
+          <div className="pt-3 mt-2 border-t border-current/10 flex flex-col gap-2">
             {user ? (
               <>
                 <Link
                   to={homePath}
                   onClick={() => setMobileOpen(false)}
-                  className="fw-btn-primary text-center py-2.5 text-sm"
+                  className={
+                    isDark
+                      ? 'hf-btn-dark-primary text-center py-2 text-sm'
+                      : 'hf-btn-primary text-center py-2 text-sm'
+                  }
                 >
                   Open {user.role} Portal
                 </Link>
@@ -231,7 +208,11 @@ export default function Navbar({ variant = 'dark' }) {
                     setMobileOpen(false);
                     logout();
                   }}
-                  className="fw-btn-outline py-2.5 text-sm"
+                  className={
+                    isDark
+                      ? 'hf-btn-dark-outline py-2 text-sm'
+                      : 'hf-btn-secondary py-2 text-sm'
+                  }
                 >
                   Logout
                 </button>
@@ -241,14 +222,22 @@ export default function Navbar({ variant = 'dark' }) {
                 <Link
                   to="/login"
                   onClick={() => setMobileOpen(false)}
-                  className="fw-btn-outline text-center py-2.5 text-sm"
+                  className={
+                    isDark
+                      ? 'hf-btn-dark-outline text-center py-2 text-sm'
+                      : 'hf-btn-secondary text-center py-2 text-sm'
+                  }
                 >
-                  Login
+                  Sign in
                 </Link>
                 <Link
                   to="/register"
                   onClick={() => setMobileOpen(false)}
-                  className="fw-btn-primary text-center py-2.5 text-sm"
+                  className={
+                    isDark
+                      ? 'hf-btn-dark-primary text-center py-2 text-sm'
+                      : 'hf-btn-primary text-center py-2 text-sm'
+                  }
                 >
                   Get Started
                 </Link>

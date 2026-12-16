@@ -24,3 +24,6 @@ reportlab>=4.0
 celery>=5.3
 redis>=5.0
 python-dateutil>=2.9
+
+# Payment Gateway SDK
+razorpay>=1.4.2

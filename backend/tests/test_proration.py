@@ -55,7 +55,8 @@ async def test_subscription_change_plan_end_to_end():
 
         # 1. Create Starter subscription (active, no trial)
         sub = await service.create_subscription(customer.id, "starter")
-        await service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+        if sub.status == SubscriptionStatus.TRIALING:
+            sub, _ = await service.renew_subscription(sub.id, effective_at=sub.current_period_end)
 
         # 2. Upgrade to Pro mid-cycle (simulate 10 days into 30-day period)
         change_date = sub.current_period_start + timedelta(days=10)
@@ -117,7 +118,8 @@ async def test_subscription_change_plan_http_api():
             customer = await users.get_customer_by_user_id(user.id)
             service = SubscriptionService(session)
             sub = await service.create_subscription(customer.id, "starter")
-            await service.change_status(sub.id, SubscriptionStatus.ACTIVE)
+            if sub.status == SubscriptionStatus.TRIALING:
+                sub, _ = await service.renew_subscription(sub.id, effective_at=sub.current_period_end)
             sub_id = str(sub.id)
 
         # 3. Call HTTP POST /api/subscriptions/{id}/change-plan

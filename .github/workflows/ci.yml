@@ -1,0 +1,92 @@
+name: BillWise CI
+
+on:
+  push:
+    branches: [main, build, "feat/**"]
+  pull_request:
+    branches: [main, build]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: billwise
+          POSTGRES_PASSWORD: billwise_ci_password
+          POSTGRES_DB: billwise_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+
+    defaults:
+      run:
+        working-directory: backend
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://billwise:billwise_ci_password@localhost:5432/billwise_test
+      REDIS_URL: redis://localhost:6379/0
+      APP_ENV: test
+      FAKE_GATEWAY_MODE: "true"
+      SECRET_KEY: ci-test-secret-key-change-in-production-min32chars
+      JWT_SECRET_KEY: ci-test-jwt-secret-key-change-in-production-min32chars
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Alembic migrations & seed
+        run: |
+          alembic upgrade head
+          python -m scripts.seed
+
+      - name: Run pytest suite
+        run: pytest -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint frontend
+        run: npm run lint
+
+      - name: Build frontend
+        run: npm run build

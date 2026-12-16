@@ -84,7 +84,7 @@
 - [x] 10. Frontend production build verified (`npm run build` succeeds cleanly)
 
 ## Known gaps (be honest about these)
-- [x] Seed users have working bcrypt password hashes (`admin123` / `customer123`).
+- [x] Local seed accounts use bcrypt. Configure private credentials before first startup as described in the [quick start](README.md#quick-start).
 - [x] Invoicing tax and GST breakdown integrated in PDF invoices.
 - [x] Decoupled SaaS feature gating and Cloud Infrastructure console active.
 - [x] Full test suite (33 automated tests) passing 100% green.

@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_admin, require_staff_or_admin
 from app.core.database import get_db
-from app.models import Coupon, Plan, Product, TaxConfiguration, User
+from app.core.plan_entitlements import resolve_plan_entitlements, serialize_plan
+from app.models import Coupon, Plan, Product, Subscription, TaxConfiguration, User
 from app.models.enums import BillingInterval, DiscountKind
 from app.models.system import AuditLog
 from app.services.catalog_service import CatalogError, CatalogService
@@ -29,23 +30,37 @@ class ProductUpdate(BaseModel):
     is_active: bool | None = None
 
 
+class PlanEntitlementsSchema(BaseModel):
+    max_servers: int = Field(ge=0, le=1000)
+    max_vcpus: int = Field(ge=0, le=10000)
+    max_ram_gb: int = Field(ge=0, le=100000)
+    load_balancer_allowed: bool = False
+
+
 class PlanCreate(BaseModel):
     product_id: UUID | None = None
     code: str = Field(min_length=2, max_length=50)
     name: str = Field(min_length=2, max_length=100)
     description: str | None = None
+    entitlements: PlanEntitlementsSchema | None = None
+    highlights: list[str] | None = None
     features: list[str] | dict | None = None
     price_minor: int = Field(ge=0)
     currency: str = Field(default="INR", min_length=3, max_length=3)
     billing_interval: BillingInterval = BillingInterval.MONTHLY
-    trial_days: int = Field(default=0, ge=0)
+    trial_days: int = Field(default=0, ge=0, le=365)
+    is_active: bool = True
 
 
 class PlanUpdate(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, min_length=2, max_length=100)
     description: str | None = None
+    entitlements: PlanEntitlementsSchema | None = None
+    highlights: list[str] | None = None
     features: list[str] | dict | None = None
     price_minor: int | None = Field(default=None, ge=0)
+    billing_interval: BillingInterval | None = None
+    trial_days: int | None = Field(default=None, ge=0, le=365)
     is_active: bool | None = None
     is_archived: bool | None = None
 
@@ -175,23 +190,7 @@ async def list_plans(
     if product_id is not None:
         stmt = stmt.where(Plan.product_id == product_id)
     plans = (await session.execute(stmt)).scalars().all()
-    return [
-        {
-            "id": str(pl.id),
-            "product_id": str(pl.product_id) if pl.product_id else None,
-            "code": pl.code,
-            "name": pl.name,
-            "description": pl.description,
-            "features": pl.features,
-            "price_minor": pl.price_minor,
-            "currency": pl.currency,
-            "billing_interval": pl.billing_interval.value,
-            "trial_days": pl.trial_days,
-            "is_active": pl.is_active,
-            "is_archived": pl.is_archived,
-        }
-        for pl in plans
-    ]
+    return [serialize_plan(pl) for pl in plans]
 
 
 @router.post("/plans", status_code=status.HTTP_201_CREATED)
@@ -200,21 +199,32 @@ async def create_plan(
     session: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
+    code = data.code.lower().strip()
     existing = (
-        await session.execute(select(Plan).where(Plan.code == data.code.lower()))
+        await session.execute(select(Plan).where(Plan.code == code))
     ).scalar_one_or_none()
     if existing:
         raise HTTPException(status_code=400, detail="Plan code already exists")
+
+    if data.entitlements is not None:
+        stored_features = {
+            "entitlements": data.entitlements.model_dump(),
+            "highlights": [h.strip() for h in (data.highlights or []) if h.strip()],
+        }
+    else:
+        stored_features = data.features
+
     plan = Plan(
         product_id=data.product_id,
-        code=data.code.lower().strip(),
+        code=code,
         name=data.name.strip(),
-        description=data.description,
-        features=data.features,
+        description=data.description.strip() if data.description else None,
+        features=stored_features,
         price_minor=data.price_minor,
         currency=data.currency.upper(),
         billing_interval=data.billing_interval,
         trial_days=data.trial_days,
+        is_active=data.is_active,
     )
     session.add(plan)
     session.add(
@@ -223,19 +233,16 @@ async def create_plan(
             action="plan.created",
             entity_type="plan",
             entity_id=plan.code,
-            details={"name": plan.name, "price_minor": plan.price_minor},
+            details={
+                "name": plan.name,
+                "price_minor": plan.price_minor,
+                "entitlements": resolve_plan_entitlements(plan),
+            },
         )
     )
     await session.commit()
     await session.refresh(plan)
-    return {
-        "id": str(plan.id),
-        "code": plan.code,
-        "name": plan.name,
-        "price_minor": plan.price_minor,
-        "billing_interval": plan.billing_interval.value,
-        "is_active": plan.is_active,
-    }
+    return serialize_plan(plan)
 
 
 @router.patch("/plans/{plan_id}")
@@ -248,27 +255,76 @@ async def update_plan(
     plan = await session.get(Plan, plan_id)
     if not plan:
         raise HTTPException(status_code=404, detail="Plan not found")
+
+    before_snapshot = serialize_plan(plan)
     updates = data.model_dump(exclude_unset=True)
+
+    if "billing_interval" in updates and updates["billing_interval"] != plan.billing_interval:
+        sub_exists = (
+            await session.execute(
+                select(Subscription.id).where(Subscription.plan_id == plan.id).limit(1)
+            )
+        ).scalar_one_or_none()
+        if sub_exists is not None:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot change billing_interval for a plan with existing subscriptions. Create a new plan variant instead.",
+            )
+
+    if "entitlements" in updates or "highlights" in updates:
+        current_ent = before_snapshot["entitlements"]
+        current_hl = before_snapshot["highlights"]
+        new_ent = (
+            data.entitlements.model_dump()
+            if data.entitlements is not None
+            else current_ent
+        )
+        new_hl = (
+            [h.strip() for h in data.highlights if h.strip()]
+            if data.highlights is not None
+            else current_hl
+        )
+        plan.features = {"entitlements": new_ent, "highlights": new_hl}
+        updates.pop("entitlements", None)
+        updates.pop("highlights", None)
+        updates.pop("features", None)
+
     for field, val in updates.items():
+        if field in ("name", "description") and isinstance(val, str):
+            val = val.strip() or None if field == "description" else val.strip()
         setattr(plan, field, val)
+
+    after_snapshot = serialize_plan(plan)
     session.add(
         AuditLog(
             actor_user_id=admin.id,
             action="plan.updated",
             entity_type="plan",
             entity_id=str(plan.id),
-            details=updates,
+            details={
+                "code": plan.code,
+                "before": {
+                    "name": before_snapshot["name"],
+                    "price_minor": before_snapshot["price_minor"],
+                    "trial_days": before_snapshot["trial_days"],
+                    "is_active": before_snapshot["is_active"],
+                    "is_archived": before_snapshot["is_archived"],
+                    "entitlements": before_snapshot["entitlements"],
+                },
+                "after": {
+                    "name": after_snapshot["name"],
+                    "price_minor": after_snapshot["price_minor"],
+                    "trial_days": after_snapshot["trial_days"],
+                    "is_active": after_snapshot["is_active"],
+                    "is_archived": after_snapshot["is_archived"],
+                    "entitlements": after_snapshot["entitlements"],
+                },
+            },
         )
     )
     await session.commit()
-    return {
-        "id": str(plan.id),
-        "code": plan.code,
-        "name": plan.name,
-        "price_minor": plan.price_minor,
-        "is_active": plan.is_active,
-        "is_archived": plan.is_archived,
-    }
+    await session.refresh(plan)
+    return serialize_plan(plan)
 
 
 @router.get("/taxes", dependencies=[Depends(require_staff_or_admin)])

@@ -1,38 +1,87 @@
-# System Architecture
+# BillWise architecture
 
-BillWise is a full-stack Subscription & Billing Management Platform composed of a React SPA frontend, an asynchronous FastAPI backend, a PostgreSQL relational database, a Redis broker, and Celery background workers with Celery Beat scheduling.
+[README](../../README.md#architecture) · [Billing flow](../../README.md#billing-lifecycle) · [Engineering decisions](../../DECISIONS.md)
 
-## High-Level Architecture
+## Request and task boundaries
+
+[React Router](../../frontend/src/App.jsx) selects the portal. [Nginx](../../frontend/nginx.conf) serves the compiled frontend on port 5173 and proxies API calls to FastAPI on port 8000. Local Vite uses its own [development proxy](../../frontend/vite.config.js).
+
+[FastAPI dependencies](../../backend/app/api/deps.py) resolve the signed-in user and check roles. Resource handlers also check ownership, for example before returning an invoice PDF. The [auth routes](../../backend/app/api/auth.py) use a refresh token to issue a new access token. Verification and password reset have separate one-time token flows. See the [release cautions](../setup/deployment-guide.md) before sharing a demo.
+
+[Services](../../backend/app/services) coordinate SQLAlchemy sessions, repositories and billing calculations. The API and Celery worker run the same backend image with different commands. Both use PostgreSQL. Redis transports jobs and stores task results.
+
+## Data model
+
+Selected foreign keys from the [SQLAlchemy models](../../backend/app/models) are shown below. The diagram omits audit, configuration and authentication tables. [Alembic revisions](../../backend/alembic/versions) include nullable additions for invoice snapshots and agreed prices.
 
 ```mermaid
-flowchart LR
-    User["User Browser\n(Admin / Staff / Customer)"] -->|"HTTP :5173"| Nginx["Frontend Container\n(React 19 + Vite + Nginx)"]
-    Nginx -->|"/api/* reverse proxy"| API["FastAPI Backend\n(Uvicorn :8000)"]
-    API -->|"Async SQLAlchemy + asyncpg"| DB[("PostgreSQL 16\n(:5433 -> :5432)")]
-    API -->|"Enqueue async tasks"| Redis[("Redis 7\n(:6379)")]
-    Beat["Celery Beat\n(Cron Scheduler)"] -->|"Daily renewal / dunning / overdue"| Redis
-    Redis -->|"Consume tasks"| Worker["Celery Worker\n(app.jobs.tasks)"]
-    Worker -->|"Update billing & ledger"| DB
-    Worker -->|"SMTP email delivery"| Mailpit["Mailpit / SMTP\n(:1025 / UI :8025)"]
-    API -->|"Simulated or Razorpay adapter"| Gateway["Payment Gateway\n(Fake / Razorpay)"]
+erDiagram
+    CUSTOMER ||--o{ SUBSCRIPTION : holds
+    PLAN ||--o{ SUBSCRIPTION : prices
+    SUBSCRIPTION ||--o{ BILLING_CYCLE : spans
+    PLAN ||--o{ BILLING_CYCLE : identifies
+    CUSTOMER ||--o{ INVOICE : receives
+    SUBSCRIPTION |o--o{ INVOICE : generates
+    BILLING_CYCLE |o--o{ INVOICE : groups
+    INVOICE ||--o{ INVOICE_LINE_ITEM : contains
+    INVOICE ||--o{ PAYMENT : tracks
+    PAYMENT ||--o{ REFUND : funds
+    INVOICE ||--o{ REFUND : references
+    CUSTOMER ||--o{ LEDGER_ENTRY : owns
+    INVOICE |o--o{ LEDGER_ENTRY : explains
+    CUSTOMER ||--o{ CLOUD_SERVER : allocates
 ```
 
-## Runtime Services (`docker-compose.yml`)
+A plan's current entitlements can change independently of its agreed subscription price. A stored invoice captures issued amounts and identity details. Later settlement changes the balance and status. The [PDF generator](../../backend/app/services/pdf_service.py) renders the document in memory when requested.
 
-| Service | Image / Build | Port(s) | Responsibility |
-|---|---|---|---|
-| `frontend` | `frontend/Dockerfile` (Node 22 build + Nginx 1.27) | `5173:80` | Serves compiled React SPA and proxies `/api/*` to `api:8000` |
-| `api` | `backend/Dockerfile` (`python:3.12-slim`) | `8000:8000` | Runs `alembic upgrade head`, `scripts.seed`, and Uvicorn FastAPI server |
-| `db` | `postgres:16-alpine` | `5433:5432` | Primary ACID relational database storing users, plans, subscriptions, invoices, payments, ledger |
-| `redis` | `redis:7-alpine` | `6379:6379` | Celery message broker and result backend |
-| `worker` | `backend/Dockerfile` | — | Executes asynchronous Celery tasks (renewals, dunning retries, overdue marking, SMTP emails) |
-| `beat` | `backend/Dockerfile` | — | Schedules periodic Celery Beat cron jobs |
-| `mailpit` | `axllent/mailpit:latest` | `1025`, `8025` | Local SMTP capture server and web inbox UI (`http://localhost:8025`) |
+## Subscription rules
 
-## Key Architectural Principles
+The [transition table](../../backend/app/services/subscription_state_machine.py) specifies legal changes. A legal transition still needs a caller. Both [subscription creation handlers](../../backend/app/api/subscriptions.py) call `subscribe_customer`. It locks the customer while checking for an existing subscription and prior trial. A retained `trial_ends_at` records prior use across plans. Trial signup rejects coupons before consuming either benefit. A switch updates the plan and agreed price without extending the trial. Cancellation prevents conversion.
 
-1. **Layered Backend Separation:** Route handlers in `backend/app/api/` handle HTTP validation and RBAC dependencies, delegating business workflows to `backend/app/services/` and `backend/app/core/billing_math.py`.
-2. **Monetary Precision:** All monetary values are stored in PostgreSQL as integer minor units (**paise**, `1 INR = 100 paise`) and computed using Python `Decimal` (`ROUND_HALF_UP`).
-3. **Concurrency & Idempotency:** Database partial unique indexes (e.g., one active subscription per customer/plan, unique billing cycle per subscription window) and `idempotency_keys` prevent duplicate renewals, duplicate invoices, and duplicate payments.
-4. **Append-Only Financial Ledger:** Invoice creation, payment success/failure, refunds, and renewals record immutable `ledger_entries`.
-5. **Development vs. Live Integrations:** Payments default to `fake_gateway_mode=True` (simulated checkout) and emails route to Mailpit in Docker unless real Razorpay and SMTP credentials are configured.
+```mermaid
+stateDiagram-v2
+    [*] --> active
+    [*] --> trialing : First eligible trial
+    trialing --> active
+    active --> paused
+    paused --> active
+    active --> past_due
+    past_due --> active
+    past_due --> suspended
+    suspended --> active
+```
+
+For clarity the diagram omits exits. Each of the five states above can transition to `cancelled` or `expired`. Both are terminal.
+
+## Settlement and recovery
+
+1. For a manual payment, [PaymentService](../../backend/app/services/payment_service.py) first checks a supplied idempotency key. Use a fresh key for each distinct payment and reuse it only for a retry of that operation.
+2. The service locks the invoice with `SELECT FOR UPDATE` and rejects a manual amount above the outstanding balance. The payment, invoice changes and ledger entry commit together. A subsequent notification failure does not undo settlement.
+3. The Razorpay handler verifies HMAC-SHA256 against the raw request body. It checks a payload event ID when present and generates a fresh ID otherwise. Payment-state and gateway-payment checks provide additional protection against repeated captures.
+4. Refunds lock the invoice and payment and subtract successful earlier refunds from the refundable amount. A runtime refund can return the invoice to open or partially paid. The demo seed writes its own fixture directly.
+5. [Reconciliation](../../backend/scripts/reconcile_invoices.py) targets historical paid rows with `paid_minor < total_minor`. Its default dry run reports candidate corrections. No repair is part of startup.
+
+## Scheduled processing
+
+The [Beat configuration](../../backend/app/core/celery_app.py) supplies these UTC defaults. [Worker tasks](../../backend/app/jobs/tasks.py) execute the scans.
+
+| UTC | Job | Behavior |
+| --- | --- | --- |
+| 00:30 | Overdue invoices | Mark qualifying open or partially paid invoices overdue. |
+| 01:00 | Dunning | Process due retries with `simulate_success=False`. Exhaustion can suspend the subscription. |
+| 20:30 | Renewals | Scan due active subscriptions and trials. Lock and recheck the period before invoicing. The first post-trial period starts at expiry even when the scan runs later. Check for an existing cycle at the next period start and isolate failures with per-subscription rollback. |
+
+## Financial reporting
+
+The admin dashboard annualizes active monthly agreements at twelve times the agreed amount and adds annual agreements at face value. It divides aggregate ARR by twelve once, rounding half up to the nearest paise for MRR. An agreed zero stays zero. Only a missing agreement falls back to the catalog. Trials, past-due, paused, suspended, cancelled and expired contracts contribute no recurring revenue. The calendar lists active and past-due amounts per full period. It does not promise collection. The six-month chart uses actual payment and refund timestamps and the `collected_minor` field.
+
+## Delivery and isolation
+
+Auth links bypass Celery. The API commits the digest and empty notification metadata before a direct SMTP attempt. Only the status and delivery timestamp are recorded. Historical details are withheld from notification responses. A failed delivery requires a new request.
+
+The [notification service](../../backend/app/services/notification_service.py) records a billing notification and attempts to queue allowed SMTP deliveries. A mocked record does not mean a message was delivered. Local Compose exposes Mailpit on 8025 and SMTP on 1025.
+
+## Runtime references
+
+- [Compose](../../docker-compose.yml) publishes PostgreSQL on host port 5433 and Redis on 6379. Queue names, broker and result keys, and Beat schedule files are scoped to the database host, port, name, application environment and demo flag. Use separate Redis services for deployments that share those identifiers. The [demo override](../../docker-compose.demo.yml) changes the target database for all three backend processes. The [demo instructions](../../README.md#isolated-demo) also isolate the queue and volume with a separate project name.
+- [Backend overview](backend-architecture.md), [frontend overview](frontend-architecture.md), [database notes](database-design.md) and [lifecycle notes](subscription-lifecycle.md) provide earlier design context. Use the models, migrations and route handlers above for current behavior.

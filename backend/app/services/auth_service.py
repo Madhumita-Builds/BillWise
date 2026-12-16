@@ -1,5 +1,12 @@
-from sqlalchemy.ext.asyncio import AsyncSession
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
 import jwt
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
 
 from app.core.security import (
     create_access_token,
@@ -10,6 +17,7 @@ from app.core.security import (
 )
 from app.models import Customer, User
 from app.models.enums import UserRole
+from app.models.system import AuthToken
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import TokenResponse, UserRegisterRequest
 from app.services.notification_service import NotificationService
@@ -40,7 +48,7 @@ class AuthService:
     async def register(self, data: UserRegisterRequest) -> User:
         """Register a new customer user and initialize their customer profile."""
         existing = await self.users.get_by_email(data.email)
-        if existing:
+        if existing or settings.reserved_account(data.email):
             raise EmailAlreadyExistsError("A user with this email already exists.")
 
         # 1. Create the user with hashed password
@@ -66,13 +74,34 @@ class AuthService:
             details={"name": data.name},
         )
 
-        await self.session.commit()
+        # Issue one-time email verification token so newly registered users receive it automatically
+        raw_verify_token = secrets.token_urlsafe(32)
+        self.session.add(
+            AuthToken(
+                user_id=user.id,
+                token_hash=hashlib.sha256(raw_verify_token.encode("utf-8")).hexdigest(),
+                purpose="verify_email",
+                expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+            )
+        )
+        await NotificationService(self.session).commit_auth_email(
+            recipient_email=user.email,
+            subject="Verify your BillWise email address",
+            event_type="auth.email_verification",
+            details={"verification_token": raw_verify_token, "expires_hours": 24},
+        )
         return user
 
     async def authenticate(self, email: str, password: str) -> User:
         """Verify user credentials and return the user."""
         user = await self.users.get_by_email(email)
-        if not user or not verify_password(password, user.hashed_password):
+        if not user or not user.is_active or not settings.account_allowed(user.email):
+            raise InvalidCredentialsError("Invalid email or password.")
+        if settings.public_demo:
+            configured = settings.portal_passwords[user.email.lower()]
+            if len(configured) < 16 or not secrets.compare_digest(password.encode(), configured.encode()):
+                raise InvalidCredentialsError("Invalid email or password.")
+        if not verify_password(password, user.hashed_password):
             raise InvalidCredentialsError("Invalid email or password.")
         return user
 
@@ -84,7 +113,7 @@ class AuthService:
             refresh_token=create_refresh_token(payload),
         )
 
-    def refresh_access_token(self, refresh_token: str) -> str:
+    async def refresh_access_token(self, refresh_token: str) -> str:
         """Validate a refresh token and return a new access token."""
         try:
             payload = decode_token(refresh_token)
@@ -94,5 +123,10 @@ class AuthService:
         if payload.get("type") != "refresh":
             raise InvalidTokenError("Token is not a refresh token.")
 
-        new_payload = {"sub": payload["sub"], "role": payload["role"]}
+        user = await self.users.get_by_id(UUID(payload["sub"]))
+        if not user or not user.is_active or not settings.account_allowed(user.email):
+            raise InvalidTokenError("Account unavailable.")
+        if user.password_changed_at and payload.get("iat", 0) < user.password_changed_at.timestamp():
+            raise InvalidTokenError("Session invalidated. Please sign in again.")
+        new_payload = {"sub": str(user.id), "role": user.role.value}
         return create_access_token(new_payload)

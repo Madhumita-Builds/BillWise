@@ -18,13 +18,15 @@ async def process_dunning_retries(simulate_success: bool = False) -> int:
     processed_count = 0
 
     async with SessionLocal() as session:
-        # Find all open invoices whose subscription is in PAST_DUE status
+        # Find all recoverable invoices whose subscription is in PAST_DUE status
         stmt = (
             select(Invoice.id)
             .join(Subscription, Invoice.subscription_id == Subscription.id)
             .where(
                 Subscription.status == SubscriptionStatus.PAST_DUE,
-                Invoice.status == InvoiceStatus.OPEN,
+                Invoice.status.in_(
+                    [InvoiceStatus.OPEN, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE]
+                ),
             )
         )
         result = await session.execute(stmt)

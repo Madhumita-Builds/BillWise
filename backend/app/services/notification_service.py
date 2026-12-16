@@ -1,3 +1,4 @@
+import asyncio
 import smtplib
 import uuid
 from datetime import datetime, timezone
@@ -37,6 +38,31 @@ class NotificationService:
     def __init__(self, session: AsyncSession):
         self.session = session
 
+    async def commit_auth_email(
+        self, *, recipient_email: str, subject: str, event_type: str, details: dict
+    ) -> None:
+        """Commit the digest before delivery. Keep the link out of Redis and history."""
+        notice = Notification(
+            recipient_email=recipient_email, subject=subject, event_type=event_type,
+            details={}, status=NotificationStatus.PENDING if settings.smtp_allowed else NotificationStatus.MOCKED,
+        )
+        self.session.add(notice)
+        await self.session.commit()
+        if not settings.smtp_allowed:
+            return
+        try:
+            await asyncio.to_thread(
+                send_smtp_email, recipient_email=recipient_email, subject=subject,
+                event_type=event_type, details=details,
+            )
+        except Exception:
+            # SMTP errors can contain the message body. Never log or store them.
+            notice.status = NotificationStatus.FAILED
+        else:
+            notice.status = NotificationStatus.SENT
+            notice.sent_at = datetime.now(timezone.utc)
+        await self.session.commit()
+
     async def log_and_dispatch(
         self,
         *,
@@ -45,8 +71,11 @@ class NotificationService:
         event_type: str,
         details: dict | None = None,
     ) -> Notification:
+        if event_type.startswith("auth."):
+            raise ValueError("Auth messages require private delivery")
+        allow_smtp = settings.smtp_allowed
         initial_status = (
-            NotificationStatus.PENDING if settings.smtp_host else NotificationStatus.MOCKED
+            NotificationStatus.PENDING if allow_smtp else NotificationStatus.MOCKED
         )
         notification = Notification(
             recipient_email=recipient_email,
@@ -59,18 +88,19 @@ class NotificationService:
         await self.session.flush()
 
         # Best-effort Celery enqueue; never fail the billing transaction if Redis is down
-        try:
-            from app.jobs.tasks import send_billing_notification_task
+        if allow_smtp:
+            try:
+                from app.jobs.tasks import send_billing_notification_task
 
-            send_billing_notification_task.delay(
-                recipient_email=recipient_email,
-                subject=subject,
-                event_type=event_type,
-                details=details or {},
-                notification_id=str(notification.id),
-            )
-        except Exception:
-            pass
+                send_billing_notification_task.delay(
+                    recipient_email=recipient_email,
+                    subject=subject,
+                    event_type=event_type,
+                    details=details or {},
+                    notification_id=str(notification.id),
+                )
+            except Exception:
+                pass
 
         return notification
 
