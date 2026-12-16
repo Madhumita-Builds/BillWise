@@ -6,9 +6,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_staff_or_admin
+from app.api.deps import (
+    get_current_user,
+    is_restricted_demo_actor,
+    require_staff_or_admin,
+    seeded_demo_customer_filter,
+)
 from app.core.database import get_db
-from app.models import User
+from app.models import Customer, User
 from app.models.enums import LedgerEntryType
 from app.repositories.user_repository import UserRepository
 from app.services.ledger_service import LedgerService
@@ -97,7 +102,7 @@ async def export_all_ledger_csv(
     return _ledger_csv_response(entries, "billwise-ledger.csv")
 
 
-@router.get("", dependencies=[Depends(require_staff_or_admin)])
+@router.get("")
 async def list_ledger(
     customer_id: UUID | None = Query(default=None),
     invoice_id: UUID | None = Query(default=None),
@@ -105,6 +110,7 @@ async def list_ledger(
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_staff_or_admin),
 ):
     entries = await LedgerService(session).list_entries(
         customer_id=customer_id,
@@ -113,6 +119,15 @@ async def list_ledger(
         limit=limit,
         offset=offset,
     )
+    if is_restricted_demo_actor(actor):
+        allowed_ids = set(
+            (
+                await session.execute(
+                    select(Customer.id).where(seeded_demo_customer_filter())
+                )
+            ).scalars().all()
+        )
+        entries = [e for e in entries if e.customer_id in allowed_ids]
     return [
         {
             "id": str(e.id),

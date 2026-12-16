@@ -117,6 +117,8 @@ A customer owns subscriptions and invoices. A subscription links to a plan and i
 
 ## Quick start
 
+> **[Quick Start & Product Walkthrough](docs/QUICKSTART_AND_PRODUCT_WALKTHROUGH.md)** — Step-by-step instructions for launching BillWise locally and exploring its end-to-end subscription, billing, resource management and role-based operational workflows.
+
 Use Git and Docker Desktop with Compose v2 on a trusted local machine. These PowerShell instructions assume a fresh checkout and unused ports. For the published default branch, use `git clone https://github.com/Madhumita-DevCraft/BillWise.git`. The command below requires the stabilization branch to be published. If it exists only locally, skip cloning and use the existing stabilization checkout.
 
 ```powershell

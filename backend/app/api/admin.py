@@ -4,11 +4,16 @@ from uuid import UUID
 from dateutil.relativedelta import relativedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import require_admin, require_staff_or_admin
+from app.api.deps import (
+    is_restricted_demo_actor,
+    require_admin,
+    require_staff_or_admin,
+    seeded_demo_customer_filter,
+)
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import hash_password
@@ -164,7 +169,10 @@ async def get_admin_metrics(session: AsyncSession = Depends(get_db)):
 
 
 @router.get("/subscriptions")
-async def list_all_subscriptions(session: AsyncSession = Depends(get_db)):
+async def list_all_subscriptions(
+    session: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_admin),
+):
     """Lists recent subscriptions across all tenants."""
     stmt = (
         select(Subscription)
@@ -172,6 +180,10 @@ async def list_all_subscriptions(session: AsyncSession = Depends(get_db)):
         .order_by(Subscription.created_at.desc())
         .limit(50)
     )
+    if is_restricted_demo_actor(actor):
+        stmt = stmt.where(
+            Subscription.customer_id.in_(select(Customer.id).where(seeded_demo_customer_filter()))
+        )
     result = await session.execute(stmt)
     subs = result.scalars().all()
     return [
@@ -192,9 +204,22 @@ async def list_all_subscriptions(session: AsyncSession = Depends(get_db)):
 
 
 @router.get("/audit-logs")
-async def list_audit_logs(session: AsyncSession = Depends(get_db)):
+async def list_audit_logs(
+    session: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_admin),
+):
     """Lists recent audit events (dunning transitions, plan changes, etc.)."""
     stmt = select(AuditLog).order_by(AuditLog.created_at.desc()).limit(50)
+    if is_restricted_demo_actor(actor):
+        seeded_user_ids = select(User.id).where(
+            or_(
+                func.lower(User.email).in_(settings.demo_email_set),
+                User.email.ilike("%.example"),
+            )
+        )
+        stmt = stmt.where(
+            or_(AuditLog.actor_user_id.is_(None), AuditLog.actor_user_id.in_(seeded_user_ids))
+        )
     result = await session.execute(stmt)
     logs = result.scalars().all()
     return [
@@ -386,7 +411,10 @@ async def trigger_overdue_job():
 
 
 @router.get("/analytics")
-async def get_admin_analytics(session: AsyncSession = Depends(get_db)):
+async def get_admin_analytics(
+    session: AsyncSession = Depends(get_db),
+    actor: User = Depends(require_admin),
+):
     """Comprehensive financial analytics, plan breakdowns, and billing schedule for Chart.js & Calendar."""
     active_subs_stmt = (
         select(Subscription, Plan)
@@ -430,6 +458,10 @@ async def get_admin_analytics(session: AsyncSession = Depends(get_db)):
         .order_by(Subscription.current_period_end.asc())
         .limit(30)
     )
+    if is_restricted_demo_actor(actor):
+        cal_stmt = cal_stmt.where(
+            Subscription.customer_id.in_(select(Customer.id).where(seeded_demo_customer_filter()))
+        )
     calendar_events = [
         {
             "id": str(s.id),
@@ -493,6 +525,8 @@ async def get_admin_analytics(session: AsyncSession = Depends(get_db)):
         .order_by(func.sum(Invoice.paid_minor).desc())
         .limit(5)
     )
+    if is_restricted_demo_actor(actor):
+        top_cust_stmt = top_cust_stmt.where(seeded_demo_customer_filter())
     top_customers = [
         {"customer_name": row[0], "paid_minor": row[1]}
         for row in (await session.execute(top_cust_stmt)).all()

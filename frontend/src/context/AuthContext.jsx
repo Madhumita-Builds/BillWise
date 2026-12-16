@@ -33,6 +33,7 @@ export function AuthProvider({ children }) {
         const userData = {
           id: claims.sub,
           role: claims.role,
+          isDemo: Boolean(claims.demo),
         };
         setUser(userData);
         localStorage.setItem('user', JSON.stringify(userData));
@@ -45,6 +46,16 @@ export function AuthProvider({ children }) {
 
   const login = async (email, password) => {
     const res = await api.post('/auth/login', { email, password });
+    const { access_token, refresh_token } = res.data;
+    localStorage.setItem('access_token', access_token);
+    localStorage.setItem('refresh_token', refresh_token);
+    setToken(access_token);
+    const claims = parseJwt(access_token);
+    return claims;
+  };
+
+  const demoLogin = async (role) => {
+    const res = await api.post('/auth/demo-login', { role });
     const { access_token, refresh_token } = res.data;
     localStorage.setItem('access_token', access_token);
     localStorage.setItem('refresh_token', refresh_token);
@@ -67,7 +78,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, login, register, logout, isAuthenticated: !!token }}>
+    <AuthContext.Provider value={{ user, token, login, demoLogin, register, logout, isAuthenticated: !!token }}>
       {children}
     </AuthContext.Provider>
   );

@@ -4,6 +4,7 @@ import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
@@ -90,7 +91,12 @@ async def register(
     request: Request,
     session: AsyncSession = Depends(get_db),
 ):
-    _check_rate_limit(request, "register", max_requests=10, window_sec=60)
+    _check_rate_limit(
+        request,
+        "register",
+        max_requests=5 if settings.public_demo else 10,
+        window_sec=60,
+    )
     service = AuthService(session)
     try:
         user = await service.register(data)
@@ -112,6 +118,51 @@ async def login(
         return service.create_tokens(user)
     except InvalidCredentialsError as e:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
+
+
+class DemoLoginRequest(BaseModel):
+    role: Literal["customer", "staff", "admin"]
+
+
+@router.get("/demo-status")
+async def get_demo_status():
+    """Public capability flag so login/register UI knows if demo mode is active."""
+    return {
+        "demo_mode": settings.demo_mode,
+        "public_demo": settings.public_demo,
+    }
+
+
+@router.post("/demo-login", response_model=TokenResponse)
+async def demo_login(
+    data: DemoLoginRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_db),
+):
+    """Issue a restricted read-only demo session for a seeded portal role without exposing passwords."""
+    if not settings.demo_mode:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Demo login is disabled.")
+    _check_rate_limit(request, "demo_login", max_requests=20, window_sec=60)
+
+    role_email_map = {
+        "customer": "customer@billwise.com",
+        "staff": "staff@billwise.com",
+        "admin": "admin@billwise.com",
+    }
+    target_email = role_email_map[data.role]
+    if settings.public_demo and len(settings.portal_passwords.get(target_email, "")) < 16:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo portal account is not configured.",
+        )
+
+    user = await UserRepository(session).get_by_email(target_email)
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Demo account is unavailable.",
+        )
+    return AuthService(session).create_tokens(user, is_demo_session=True)
 
 
 @router.post("/refresh")
@@ -141,6 +192,8 @@ async def get_profile(
         "role": current_user.role.value,
         "is_active": current_user.is_active,
         "demo_mode": settings.demo_mode,
+        "public_demo": settings.public_demo,
+        "is_demo_session": getattr(current_user, "_is_demo_session", False),
         "customer": (
             {
                 "id": str(customer.id),

@@ -189,6 +189,21 @@ export default function DashboardShell({
             )}
           </header>
 
+          {/* Demo Mode Notice Banner */}
+          {user?.isDemo && (
+            <div className="bg-[#E3EBE2] border border-[#C4CEC5] rounded-lg px-4 py-2.5 text-xs text-[#202923] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>Shared Demo ({roleLabel} — Read-Only):</strong> Viewing fictional seeded records. Payments and emails are simulated; mutations and password changes are disabled.
+              </span>
+              <Link
+                to="/register"
+                className="font-semibold text-[#245B45] hover:underline shrink-0"
+              >
+                Create interactive customer account →
+              </Link>
+            </div>
+          )}
+
           {/* Portal Content */}
           <div className="space-y-6">{children}</div>
         </div>

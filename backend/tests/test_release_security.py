@@ -105,7 +105,7 @@ async def test_public_demo_read_only_and_normal_production_lockout(monkeypatch, 
             headers = bearer(signed_in)
             assert (await client.get("/api/auth/me", headers=headers)).status_code == 200
             for method, path in [
-                ("POST", "auth/register"), ("POST", "auth/change-password"),
+                ("POST", "auth/change-password"),
                 ("PATCH", "auth/profile"), ("POST", "auth/forgot-password"),
                 ("POST", "auth/reset-password"), ("POST", "catalog/plans"),
                 ("POST", "customers"), ("POST", "subscriptions/admin/create"),
