@@ -1,14 +1,7 @@
-# Application Screenshots
+# Screenshot archive
 
-This directory is reserved for genuine desktop screenshots of the running BillWise application (`http://localhost:5173/`).
+[Visual walkthrough](../SHOWCASE.md) · [Project README](../../README.md)
 
-## Recommended Screenshot Set
-- `landing-page.png` — Public landing page hero & overview
-- `pricing-page.png` — Live plan catalog (`/pricing`)
-- `login-page.png` — Split-screen login (`/login`)
-- `register-page.png` — Customer registration (`/register`)
-- `customer-dashboard.png` — Customer portal overview & billing (`/dashboard`)
-- `staff-dashboard.png` — Staff operations desk (`/staff`)
-- `admin-dashboard.png` — Admin KPIs & Chart.js analytics (`/admin`)
+The 19 PNGs are original local demo captures, organized by screen. The walkthrough pairs the due and paid invoice states and keeps empty views at the end for comparison. The earlier `admin-dashboard.jpg` remains here for historical reference. It shows the previous dashboard design.
 
-> **Note:** Automated capture via the `browser` subagent encountered a `429 RESOURCE_EXHAUSTED` quota limit during release preparation. Capture these from `http://localhost:5173/` once running and embed the key images in `README.md`.
+For future captures, use fictional data, keep browser chrome and credentials out of frame, and check account, notification and invoice details before publication. Keep the original pixel dimensions and use descriptive lowercase names separated by hyphens.
