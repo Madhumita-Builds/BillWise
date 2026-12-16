@@ -14,7 +14,7 @@
   - **Backend**: Python 3.12/3.13, FastAPI (async), SQLAlchemy 2.0 (AsyncSession), PostgreSQL 16/17 (asyncpg), Alembic, Pydantic v2, PyJWT, Passlib (bcrypt), ReportLab, Celery 5.3, Redis 7.
   - **Frontend**: React 19, Vite 8, Tailwind CSS v4, Lucide React, Chart.js (`react-chartjs-2`), Axios (with JWT interceptors), React Router DOM v7.
   - **DevOps & Containers**: Docker Multi-Stage Build (`python:3.12-slim`), Docker Compose (db on 5433:5432, redis on 6379, api on 8000, worker).
-  - **Testing**: Pytest 9, AnyIO, HTTPX AsyncClient — **33 Automated Tests (100% Passing)**.
+  - **Testing**: See the [isolated regression workflow](../README.md#testing) for current checks.
 
 ---
 
@@ -80,10 +80,10 @@ The database consists of **11 tables** managed via async Alembic migrations in `
 
 All endpoints registered in `backend/app/main.py`:
 
-### Authentication & Token Rotation (`/api/auth`)
+### Authentication and session refresh (`/api/auth`)
 - `POST /api/auth/register` — Creates user + customer profile (bcrypt salt).
 - `POST /api/auth/login` — Verifies password, returns `access_token` (30m) & `refresh_token` (7d).
-- `POST /api/auth/refresh` — Rotates tokens transparently on 401 without user logout.
+- `POST /api/auth/refresh` issues a new access token after checking account and password-change state.
 
 ### Subscriptions & Proration (`/api/subscriptions`)
 - `GET /api/subscriptions/me` — Fetches active customer subscription and plan details.
@@ -110,7 +110,7 @@ All endpoints registered in `backend/app/main.py`:
 
 ### Admin Control Plane & Analytics (`/api/admin`, Protected: `require_admin`)
 - `GET /api/admin/metrics` — Overall totals: Revenue Collected, Active Subscribers, Past-due Count, Invoice count.
-- `GET /api/admin/analytics` — **Chart.js & Calendar Data**: MRR, ARR, 6-Month MRR Growth Trend, Plan Tier Distribution, and Upcoming 30-Day Billing Renewal Calendar.
+- `GET /api/admin/analytics` — **Chart.js & Calendar Data**: MRR, ARR, 6-Month net collections trend, Plan Tier Distribution, and Upcoming 30-Day Billing Renewal Calendar.
 - `GET /api/admin/subscriptions` — Lists all tenant subscription contracts.
 - `GET /api/admin/audit-logs` — Immutable audit log feed.
 - `POST /api/admin/trigger-renewals` — Manually triggers background subscription renewal scanner.
@@ -137,7 +137,7 @@ src/
 │   ├── Login.jsx             # Sign In with 1-Click Demo Buttons (Customer & Admin)
 │   ├── Register.jsx          # Tenant Registration form with 1-Click Demo Fill
 │   ├── CustomerDashboard.jsx # Dual-tab portal: Billing & Invoices + Cloud Console
-│   └── AdminDashboard.jsx    # Chart.js MRR trend, Doughnut plan split, Billing Calendar
+│   └── AdminDashboard.jsx    # Chart.js net collections trend, Doughnut plan split, Billing Calendar
 ├── App.jsx                   # React Router with ProtectedRoute role guards
 └── main.jsx
 ```
@@ -148,7 +148,7 @@ src/
    - **Tab 1: Billing & Invoices**: Current plan card, cycle dates, plan change modal, itemized invoice table with streaming PDF downloads and 1-click **"Simulate Pay"** button.
    - **Tab 2: Cloud Infrastructure Console**: Demonstrates decoupled feature gating. Quota meters, server cards with green running pulses, and Load Balancer locked/unlocked indicators. Throttling banner shown when in `PAST_DUE`.
 3. **Admin Control Center (`AdminDashboard.jsx`)**:
-   - **Chart.js Line Chart**: 6-Month historical MRR & tax-invoiced trend with bezier smoothing.
+   - **Chart.js Line Chart**: 6-Month net collections & tax-invoiced trend with bezier smoothing.
    - **Chart.js Doughnut Chart**: Active subscription distribution across tiers.
    - **Global Billing Calendar**: 30-day renewal schedule showing upcoming renewal dates, customer email, plan name, fee in ₹, and status badges.
    - **Background Job Triggers**: 1-click execution of the renewal scanner and dunning engine.
@@ -158,11 +158,8 @@ src/
 
 ## 👥 6. How to Use & Demonstrate the Platform
 
-### Pre-Seeded Credentials
-| Role | Email | Password | Permissions |
-| :--- | :--- | :--- | :--- |
-| **Administrator** | `admin@billwise.com` | `admin123` | Full access to Admin Control Center, Chart.js telemetry, job triggers, and all invoices. |
-| **Customer** | `customer@billwise.com` | `customer123` | Access to Customer Portal, proration changes, cloud console, and PDF downloads. |
+### Local sign-in
+Use [private local initialization](setup/development-setup.md#local-portal-accounts) before the first seed. Shared production demos only allow reads. The scenarios below require the interactive local stack.
 
 ### Walkthrough User Flows
 
@@ -196,8 +193,8 @@ src/
 1. Log out $\to$ Click **"Demo Admin"** $\to$ Sign In.
 2. You are redirected to `/admin`.
 3. View the top KPI cards: Total Revenue Collected in ₹, MRR, Active Tenants, and Dunning Count.
-4. Inspect the **Chart.js MRR Growth Line Chart** and **Plan Tier Doughnut Chart**.
-5. Scroll to the **Global Billing Calendar** to see upcoming scheduled renewals for the next 30 days.
+4. Inspect the **Chart.js net collections line chart** and **Plan Tier Doughnut Chart**.
+5. Scroll to the **Global Billing Calendar** to see upcoming scheduled renewals for up to 30 active and past-due contracts.
 6. Click **"Trigger Due Renewals Scanner"** or **"Trigger Dunning Retry Engine"** to see background jobs execute and log into the live audit trail!
 
 ---
@@ -253,15 +250,10 @@ npm run dev
 
 ## 🧪 8. Automated Testing Verification
 
-All 33 backend tests can be executed at any time using:
-
-```powershell
-cd D:\BILLWISE\BillWise\backend
-..\venv\Scripts\pytest.exe -q
-```
+Follow the [isolated test instructions](../README.md#testing). The current suite also covers trial conversion, protected notification history, restricted demos and finance exports.
 
 ### Test Coverage Breakdown:
-1. `tests/test_auth.py` — Registration, duplicate prevention, password validation, JWT claim decode, token rotation, RBAC.
+1. `tests/test_auth.py` — Registration, duplicate prevention, password validation, JWT claim decode, session refresh, RBAC.
 2. `tests/test_subscription_state_machine.py` — State machine transition legality and illegal jump rejections.
 3. `tests/test_proration.py` — Mathematical precision of proration credits and charges down to the exact paisa.
 4. `tests/test_renewals.py` — Automated period advancement and renewal invoice generation.

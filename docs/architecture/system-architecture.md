@@ -36,12 +36,12 @@ A plan's current entitlements can change independently of its agreed subscriptio
 
 ## Subscription rules
 
-The [transition table](../../backend/app/services/subscription_state_machine.py) specifies legal changes. A legal transition still needs a caller. Both [subscription creation handlers](../../backend/app/api/subscriptions.py) call `subscribe_customer`, which starts active. A separate service method supports trial creation.
+The [transition table](../../backend/app/services/subscription_state_machine.py) specifies legal changes. A legal transition still needs a caller. Both [subscription creation handlers](../../backend/app/api/subscriptions.py) call `subscribe_customer`. It locks the customer while checking for an existing subscription and prior trial. A retained `trial_ends_at` records prior use across plans. Trial signup rejects coupons before consuming either benefit. A switch updates the plan and agreed price without extending the trial. Cancellation prevents conversion.
 
 ```mermaid
 stateDiagram-v2
     [*] --> active
-    [*] --> trialing : Trial service path
+    [*] --> trialing : First eligible trial
     trialing --> active
     active --> paused
     paused --> active
@@ -69,11 +69,19 @@ The [Beat configuration](../../backend/app/core/celery_app.py) supplies these UT
 | --- | --- | --- |
 | 00:30 | Overdue invoices | Mark qualifying open or partially paid invoices overdue. |
 | 01:00 | Dunning | Process due retries with `simulate_success=False`. Exhaustion can suspend the subscription. |
-| 20:30 | Renewals | Scan due active subscriptions. Check for an existing cycle at the next period start and isolate failures with per-subscription rollback. |
+| 20:30 | Renewals | Scan due active subscriptions and trials. Lock and recheck the period before invoicing. The first post-trial period starts at expiry even when the scan runs later. Check for an existing cycle at the next period start and isolate failures with per-subscription rollback. |
 
-The [notification service](../../backend/app/services/notification_service.py) records a notification and attempts to queue allowed SMTP deliveries. A mocked record does not mean a message was delivered. Local Compose exposes Mailpit on 8025 and SMTP on 1025.
+## Financial reporting
+
+The admin dashboard annualizes active monthly agreements at twelve times the agreed amount and adds annual agreements at face value. It divides aggregate ARR by twelve once, rounding half up to the nearest paise for MRR. An agreed zero stays zero. Only a missing agreement falls back to the catalog. Trials, past-due, paused, suspended, cancelled and expired contracts contribute no recurring revenue. The calendar lists active and past-due amounts per full period. It does not promise collection. The six-month chart uses actual payment and refund timestamps and the `collected_minor` field.
+
+## Delivery and isolation
+
+Auth links bypass Celery. The API commits the digest and empty notification metadata before a direct SMTP attempt. Only the status and delivery timestamp are recorded. Historical details are withheld from notification responses. A failed delivery requires a new request.
+
+The [notification service](../../backend/app/services/notification_service.py) records a billing notification and attempts to queue allowed SMTP deliveries. A mocked record does not mean a message was delivered. Local Compose exposes Mailpit on 8025 and SMTP on 1025.
 
 ## Runtime references
 
-- [Compose](../../docker-compose.yml) publishes PostgreSQL on host port 5433 and Redis on 6379. The [demo override](../../docker-compose.demo.yml) changes the target database for all three backend processes. The [demo instructions](../../README.md#isolated-demo) also isolate the queue and volume with a separate project name.
+- [Compose](../../docker-compose.yml) publishes PostgreSQL on host port 5433 and Redis on 6379. Queue names, broker and result keys, and Beat schedule files are scoped to the database host, port, name, application environment and demo flag. Use separate Redis services for deployments that share those identifiers. The [demo override](../../docker-compose.demo.yml) changes the target database for all three backend processes. The [demo instructions](../../README.md#isolated-demo) also isolate the queue and volume with a separate project name.
 - [Backend overview](backend-architecture.md), [frontend overview](frontend-architecture.md), [database notes](database-design.md) and [lifecycle notes](subscription-lifecycle.md) provide earlier design context. Use the models, migrations and route handlers above for current behavior.

@@ -4,22 +4,43 @@
 
 The [Vercel frontend](https://bill-wise-taupe-alpha.vercel.app/) and [Render API documentation](https://billwise-api-h8p6.onrender.com/docs) belong to the earlier deployment. Availability and deployed revisions have not been verified here. The stabilization branch awaits a separate deployment.
 
-## Before exposing a demo
+## Choose a deployment policy
 
-- Keep the current build private until account recovery data is protected. [Authentication](../../backend/app/api/auth.py) passes raw recovery and verification tokens into [notification details](../../backend/app/services/notification_service.py). The [admin notification endpoint](../../backend/app/api/admin.py) returns those details. Remove sensitive payloads from persistent history and API output, review existing data and test access restrictions before release.
-- Review seeded privileged users and the [sign-in shortcuts](../../frontend/src/pages/Login.jsx). Set `VITE_ENABLE_DEMO_LOGIN=false` when building a public frontend. Hiding buttons alone leaves any seeded accounts in place. Restrict privileged access separately.
-- Use dedicated data stores and fictional identities. Keep payments simulated, review webhook signing configuration and prevent external email delivery. The local demo override is development configuration. The Render blueprint does not enable `DEMO_MODE` by itself.
+Use `APP_ENV=production` on the hosted API. Do not deploy the local Compose override. The checked-in [Render blueprint](../../render.yaml) defines a Python web service in `backend`, PostgreSQL and Redis-compatible storage. Startup runs Alembic and Uvicorn without demo seeding. Review actual service bindings before any rollout.
 
-## Hosting configuration
+| Setting | Shared portfolio demo | Normal application |
+| --- | --- | --- |
+| `DEMO_MODE` | `true` | `false` |
+| `DATABASE_URL` | Dedicated fictional PostgreSQL database named `billwise_demo` | Dedicated application database |
+| `REDIS_URL` | Dedicated private instance or namespace with no old jobs | Private broker and result backend shared by matching app processes |
+| Authentication | Only the three configured portal identities can sign in | Seeded portal and fictional fixture identities are blocked |
+| API access | Login, refresh and role-scoped reads. No CSV, writes, new registration, provider callbacks or scheduled work | Normal authorization and account lifecycle |
+| `FAKE_GATEWAY_MODE` | `true` required | Keep `true` for isolated evaluation. Do not accept real customers or payments with simulated checkout. |
+| `SMTP_HOST` | Leave blank. Delivery is suppressed. | Leave blank until private delivery is validated. |
 
-1. Review [render.yaml](../../render.yaml) against the intended environment. It defines a PostgreSQL database, a Redis-compatible key-value service and a Python web service rooted at `backend`. Startup migrates, runs the standard seed and starts Uvicorn. Review or replace that seed step before using real data.
-2. Provide the database and Redis settings through service bindings. Check `APP_ENV=production`, independent strong signing secrets, `FAKE_GATEWAY_MODE=true` and the exact frontend origin in `CORS_ORIGINS`. Keep secrets out of source control and frontend variables.
-3. For a fictional demo, explicitly enable `DEMO_MODE=true`, leave external SMTP disabled and confirm the isolated database target before any seeding. The [sanitized seed](../../backend/scripts/seed_demo_sanitized.py) includes the base seed. It cannot anonymize an existing database.
-4. Configure [Vercel](https://vercel.com) with root `frontend`, build command `npm run build` and output `dist`. Set `VITE_API_URL` to the chosen API origin followed by `/api`. Verify direct navigation to portal routes as well as in-app navigation.
-5. Check `/health`, the database and Redis fields of `/health/ready`, and `/docs` on the API origin. Test authorization, PDF downloads and simulated payments with disposable accounts.
+Set a unique random `JWT_SECRET_KEY` of at least 32 characters per environment and review `SECRET_KEY`, the fallback. Never reuse local, CI or previous signing keys. Set `CORS_ORIGINS` to the exact frontend origin and `FRONTEND_URL` to its HTTPS base URL. Keep private values in service secrets. The API throttles selected auth requests in memory per process. Configure trusted proxy forwarding and edge rate and request-size limits before public traffic.
 
-## Background jobs and delivery
+For a shared demo, override the blueprint's default database binding. Create a clean isolated database, migrate it, set distinct high-entropy `DEMO_CUSTOMER_PASSWORD`, `DEMO_STAFF_PASSWORD` and `DEMO_ADMIN_PASSWORD` values privately and run `python -m scripts.seed_demo_sanitized` once from `backend`. A blank value prevents access for that role. The configured value must also match the stored hash. Existing credentials are never reset by seeding. Never reuse a database containing real identities or private history. Keep elevated logins private. For normal operation, provision the initial administrator separately through a trusted operator process.
 
-The checked-in [Render](https://render.com) blueprint omits both Celery processes. Redis alone cannot run scans or deliver queued mail. For scheduled processing, provide a continuously running worker and a single Beat scheduler using the same backend revision, database and queue. See the [Compose commands](../../docker-compose.yml) and [schedule](../architecture/system-architecture.md#scheduled-processing).
+## Publication and historical cleanup
 
-Verify task execution and email capture separately. Mailpit is local. External delivery requires reviewed SMTP settings and a running worker. No live payment or end-to-end Razorpay sandbox verification is implied.
+1. Before exposing any service, restrict access to older builds, inventory accounts created from legacy seeds and disable or rotate them under operator approval. Replace any reused database, signing or webhook credentials, invalidate prior sessions and review access logs. Removing credentials from the current revision leaves Git history intact.
+2. Back up PostgreSQL and verify a restore in isolation. Quiesce old schedulers, workers and mail delivery. Review pending queues, result storage, logs and backups as potentially sensitive. Never replay retired auth messages. Do not purge shared broker data.
+3. **Separate approval required** for each historical database. Count affected notification categories and outstanding unconsumed auth tokens without selecting raw values. Agree on a cutoff and expected counts. In a transaction mark pre-cutoff outstanding reset and verification rows consumed, and redact sensitive fields in affected notification details. Preserve financial and audit history. Roll back on any count mismatch. Verify residual counts and access controls before commit. Restrict retained backups and request fresh links after reopening access.
+4. No new schema revision is required for this change. Run `alembic upgrade head` on the intended database and verify `b4c5d6e7f8a9`. Never infer past prices from today's catalog or reseed an existing demonstration to repair a refund.
+
+## Frontend and smoke checks
+
+Use [Vercel](https://vercel.com) with root `frontend`, build command `npm run build`, output `dist`, `VITE_API_URL` set to the API origin plus `/api` and `VITE_ENABLE_DEMO_LOGIN=false`. Keep all passwords server-side. Release the matching API and frontend together because the trend field and recovery link format changed.
+
+Check `/health` and both dependency fields of `/health/ready`. The enhanced production build disables `/docs`, `/redoc` and `/openapi.json`. The historical hosted documentation link above describes the older version. Test all three role boundaries, direct SPA routes, invoice downloads, and rejection of writes and CSV exports in a shared demo. Run settlement and recovery checks only in isolated interactive environments.
+
+## Scheduled work and external integrations
+
+The blueprint has no Celery Worker or Beat. A normal scheduled deployment needs a continuously available worker and a single scheduler with the same database, Redis, environment and mode as the API. See [Compose](../../docker-compose.yml) and the [schedule](../architecture/system-architecture.md#scheduled-processing). Old queue names and Beat files are intentionally not reused. Reconcile pending work before cutover.
+
+Account links use direct SMTP after commit. General billing emails need the worker. Before external email, validate `SMTP_HOST`, `SMTP_PORT`, `SMTP_USE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, sender authorization and HTTPS links in a separate environment. Before real payments, validate merchant keys, the webhook secret, signed callbacks, retries, settlement and provider-side refunds in a sandbox. Local refund accounting does not transfer funds.
+
+## Rollback
+
+Freeze writes and scheduling. Revert the frontend, API and workers together to a reviewed compatible revision and verify the database head and queue namespace before resuming jobs. Keep old credential paths and token-bearing responses inaccessible. If no safe prior release exists, keep access restricted. Restore a verified backup into a separate database only with approval and reconcile intervening payments before cutover.

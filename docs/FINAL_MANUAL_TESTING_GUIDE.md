@@ -6,7 +6,7 @@ This guide walks you through starting BillWise locally and testing every major w
 
 ## 1. Starting BillWise Locally
 
-Open PowerShell in `C:\Users\HP\Desktop\BILLWISE` and run:
+Complete [local account setup](setup/development-setup.md#local-portal-accounts) before the first seed, then run these commands from the project root.
 
 ```powershell
 # 1. Start PostgreSQL, Redis, FastAPI backend, Celery Worker, Celery Beat, and Mailpit
@@ -27,13 +27,13 @@ npm run dev -- --host 127.0.0.1 --port 5173
 
 ## 2. Demo & Test Accounts
 
-When seeded locally (`scripts.seed`), the following accounts are available:
+Use the fictional identifiers below with the private values you configured locally.
 
-- **Customer**: `customer@billwise.com` / `customer123`
-- **Staff**: `staff@billwise.com` / `staff123`
-- **Admin**: `admin@billwise.com` / `admin123`
+- Customer · `customer@billwise.com`
+- Staff · `staff@billwise.com`
+- Admin · `admin@billwise.com`
 
-> **Note**: In public demo mode (`DEMO_MODE=true`), shared demo accounts are protected on the backend: you cannot change their passwords, disable them, or send real external emails. To test password reset or email verification end-to-end, register a fresh test account on `/register` (e.g., `testuser1@example.com`).
+> Use a newly registered fictional customer for password tests. Shared accounts cannot change or reset passwords. The public demo blocks edits and exports. Use the local stack for the following walkthrough.
 
 ---
 
@@ -43,12 +43,12 @@ When seeded locally (`scripts.seed`), the following accounts are available:
    - Check the Heritage Forest dark hero, *"Your subscriptions. Under control."*, live product preview, lifecycle section, and FAQ accordion.
    - **Screenshot 1**: Capture desktop Landing Page hero.
 2. **Pricing Page (`/pricing`)**:
-   - Verify plans load dynamically from the backend API (Free, Starter, Pro, Business, Scale) and the **Pro** card is highlighted.
+   - Verify the five seeded plans and confirm the trial duration on eligible plans.
    - **Screenshot 2**: Capture Pricing Page.
 3. **Register & Email Verification (`/register`, `/verify-email`)**:
    - Register a new customer (e.g., `alice.test@example.com`).
    - Open Mailpit (`http://localhost:8025`) — you should see a **Verify your email** message. Click the verification link or copy the token into `/verify-email`.
-   - Expected: Account switches to verified and lets you log in cleanly.
+   - Expect a success response and rejection on replay. Verification records an audit event. Sign-in does not require verification.
 4. **Forgot & Reset Password (`/forgot-password`, `/reset-password`)**:
    - On `/login`, click **Forgot password?**, submit `alice.test@example.com`, and check Mailpit for the reset link.
    - Set a new password and verify the old password no longer works while the new one logs in.
@@ -57,7 +57,9 @@ When seeded locally (`scripts.seed`), the following accounts are available:
 
 ## 4. Customer Portal Walkthrough (`/dashboard`)
 
-Log in as `customer@billwise.com` (or your newly registered account):
+With a new customer, try Starter with a coupon. Expect rejection without consuming a trial. Remove the coupon, start the trial and confirm there is no invoice. Change plans and check the end date stays fixed. Cancel, then resubscribe to a paid plan. Confirm immediate billing with no repeat trial.
+
+Use the seeded active Starter account for the proration and invoice checks below.
 
 1. **Overview Tab**:
    - Inspect your active subscription, billing cycle dates, current charges, and any outstanding balance.
@@ -107,10 +109,10 @@ Log out and log in as `admin@billwise.com`:
    - Create or edit a plan including its **Cloud Entitlements** (`max_servers`, `max_vcpu`, `max_ram_gb`).
    - Verify the new plan appears on `/pricing` and enforces its entitlements.
 3. **Ledger, Audit Logs & CSV Exports**:
-   - Open the Financial Ledger and click **Export CSV** for Invoices, Payments, and Ledger entries.
+   - Export the global ledger as Admin, the invoice list as Staff and the personal ledger as Customer.
 4. **Background Jobs & Notifications**:
    - Trigger **Run Renewals** or **Run Dunning** from the Background Jobs panel.
-   - Open **Notifications** and confirm email dispatch statuses (`SENT` when Mailpit is running, `MOCKED` if SMTP is disabled, `FAILED` with error message on SMTP error).
+   - Check notification statuses. Auth emails go directly to Mailpit after commit. Their bodies and delivery errors are excluded from notification history.
    - Inspect Mailpit (`http://localhost:8025`) to verify delivered renewal/dunning/receipt emails.
 
 ---

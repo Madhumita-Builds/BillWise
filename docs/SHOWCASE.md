@@ -16,7 +16,7 @@ The opening screen pairs the subscription summary with a sample list of invoices
 
 ### Compare plans
 
-The pricing cards put server limits, compute capacity and load balancer access alongside the monthly price. Trial labels reflect catalog settings. The current signup API activates subscriptions immediately.
+The pricing cards put server limits, compute capacity and load balancer access alongside the monthly price. Trial labels reflect catalog settings. The first eligible trial is shared across plans. Later subscriptions bill immediately.
 
 ![Free, Starter and Pro cards with monthly and yearly filters](screenshots/pricing-page.png)
 
@@ -133,5 +133,9 @@ The empty console establishes the full Starter quota. Compare it with the [runni
 The invoice already has a ledger entry even though payment history is empty. The [admin ledger](#financial-ledger) shows successful payments across the portfolio.
 
 ![Empty customer payment history beside the initial invoice creation entry](screenshots/customer-payment-history-empty.png)
+
+## Capture notes
+
+The screenshots preserve the original fictional dataset. After the refund correction a fresh seed shows ₹19,167.92 outstanding instead of ₹17,399.10. The [staff overview](#operations-queue), [invoice list](#invoices-and-collections) and [admin overview](#revenue-and-collections) predate this change. The refunded invoice now reopens with its full balance due. Net collections remain ₹51,024.38. The [pricing view](#compare-plans) predates the one-trial eligibility wording.
 
 [Back to BillWise](../README.md)

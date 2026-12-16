@@ -1,12 +1,12 @@
 # BillWise — Manual Testing User Book
 
-This is your personal, beginner-friendly handbook for testing every feature on the live BillWise website. You do not need to read any code—just follow the steps, check the **Expected Result**, and read **Why This Happens** to understand what BillWise is doing behind the scenes.
+Use this handbook with fictional data in the local interactive environment. The public demonstration is read-only.
 
 ---
 
 ## Before You Start
 
-1. Make sure Docker Desktop is running, then start BillWise from `C:\Users\HP\Desktop\BILLWISE`:
+1. Complete [private local account setup](setup/development-setup.md#local-portal-accounts), then start BillWise from the repository root.
    ```powershell
    docker compose up -d --build
    ```
@@ -15,11 +15,11 @@ This is your personal, beginner-friendly handbook for testing every feature on t
    - **Mailpit Email Inbox:** `http://localhost:8025` *(captures every email sent by BillWise locally)*
 
 ### Demo Login Accounts (`/login`)
-| Role | Email | Password | Portal |
-| :--- | :--- | :--- | :--- |
-| **Customer** | `customer@billwise.com` | `customer123` | `/dashboard` |
-| **Staff** | `staff@billwise.com` | `staff123` | `/staff` |
-| **Admin** | `admin@billwise.com` | `admin123` | `/admin` |
+| Role | Local identifier | Portal |
+| --- | --- | --- |
+| Customer | `customer@billwise.com` | `/dashboard` |
+| Staff | `staff@billwise.com` | `/staff` |
+| Admin | `admin@billwise.com` | `/admin` |
 
 ---
 
@@ -43,11 +43,11 @@ This is your personal, beginner-friendly handbook for testing every feature on t
 ### Test 3: New Customer Registration & Welcome Email
 - **Steps:**
   1. Open `http://localhost:5173/register`.
-  2. Enter Full Name `Rahul`, Email `rahul@test.com`, Password `password123` → click **Sign Up**.
+  2. Enter Rahul, `rahul@example.com` and a unique local password, then register.
   3. Open Mailpit (`http://localhost:8025`).
 - **Expected Result:**
   - You land on `/dashboard` seeing **"No Active Subscription"** and a **Choose a Plan & Subscribe** button.
-  - Mailpit shows a **"Welcome to BillWise!"** email sent to `rahul@test.com`.
+  - Mailpit shows a **"Welcome to BillWise!"** email sent to `rahul@example.com`.
 - **Why This Happens:** Registration creates a User account and a Customer profile in PostgreSQL, logs you in with JWT tokens, and asks the Celery background worker to send a welcome email via SMTP to Mailpit.
 
 ---
@@ -56,8 +56,8 @@ This is your personal, beginner-friendly handbook for testing every feature on t
 
 ### Test 4: Subscribe with a Coupon + Download PDF Invoice
 - **Steps:**
-  1. Logged in as `rahul@test.com`, click **Choose a Plan & Subscribe**.
-  2. Select **Pro (`₹1,499/mo`)**, type Coupon `WELCOME20`, and click **Subscribe Now**.
+  1. Logged in as `rahul@example.com`, click **Choose a Plan & Subscribe**.
+  2. Select Pro and submit WELCOME20. Expect a clear trial conflict. Remove the coupon and confirm a trial begins without an invoice. Cancel it, then select Pro again with WELCOME20. The trial has already been used.
   3. Open Mailpit (`http://localhost:8025`) to check for the invoice email.
   4. On `/dashboard`, click **PDF** on the new invoice.
 - **Expected Result:**
@@ -89,7 +89,7 @@ This is your personal, beginner-friendly handbook for testing every feature on t
 
 ### Test 7: Cloud Server Quotas & Load Balancer Gating
 - **Steps:**
-  1. Log in as **Demo Customer** (`customer@billwise.com` / `customer123`, on **Starter** plan).
+  1. Sign in with the configured local Starter customer.
   2. Open **Cloud Infrastructure (Decoupled SaaS)** tab.
   3. Click **Deploy Server** → notice **Attach Cloud Load Balancer** is locked.
   4. Deploy 2 servers, then try deploying a 3rd server.
@@ -108,23 +108,22 @@ This is your personal, beginner-friendly handbook for testing every feature on t
 
 ### Test 9: Customer Profile & Password Change
 - **Steps:**
-  1. Open `/dashboard` → **Profile & Security** tab.
+  1. Use your newly registered customer for this test. Shared accounts cannot change their passwords.
   2. Fill in Phone, Company Name, Billing Address, and GSTIN → click **Save Profile**.
-  3. Download any invoice **PDF** to verify the new company/address/GSTIN appear under **BILLED TO**.
-  4. Under **Change Password**, enter Current Password and a New Password (min 6 chars) → click **Update Password**.
-- **Expected Result:** Profile saves and updates future PDFs immediately; password updates after verifying your current password.
-- **Why This Happens:** PDFs fetch fresh customer billing details from PostgreSQL each time you download them, while keeping historical invoice prices and totals unchanged.
+  3. Compare a newly issued PDF with an older snapshot-backed PDF.
+  4. Enter the current password and a new private password of at least eight characters. Click **Update Password**.
+- **Expected result** New invoices reflect profile edits. Older snapshots remain unchanged. Sign in again after a password change.
 
 ---
 
 ## Section 3 — Staff Operations Console (`/staff`)
 
-Log in with **Staff** (`staff@billwise.com` / `staff123`).
+Sign in with the configured local Staff account.
 
 ### Test 10: Staff Creates & Searches Customers
 - **Steps:**
   1. Open **Customers** tab.
-  2. In **New Customer**, enter Name `Priya`, Email `priya@test.com`, Temporary Password `password123`, Company `Priya Corp` → click **Create Customer**.
+  2. Enter Priya, `priya@example.com`, a private temporary password and Priya Corp, then create the customer.
   3. Type `priya` in the search box and click **Search**.
 - **Expected Result:** Priya is created and appears in the filtered customer table.
 - **Why This Happens:** Staff can onboard customers manually over the phone or support desk without needing Admin access.
@@ -132,7 +131,7 @@ Log in with **Staff** (`staff@billwise.com` / `staff123`).
 ### Test 11: Staff Assigns & Manages Subscriptions
 - **Steps:**
   1. Open **Subscriptions** tab.
-  2. Select `Priya (priya@test.com)`, select **Pro**, enter Coupon `WELCOME20` → click **Create Subscription**.
+  2. Select Priya and a plan without a trial, such as Enterprise. Create the subscription without a coupon.
   3. Test **Pause**, **Resume**, and **Cancel** on Priya's row.
 - **Expected Result:** Subscription is created as `ACTIVE` with an invoice generated, and status buttons update immediately.
 - **Why This Happens:** Staff can manage customer contracts directly on behalf of customers.
@@ -171,7 +170,7 @@ Log in with **Staff** (`staff@billwise.com` / `staff123`).
 
 ## Section 4 — Admin Control Center (`/admin`)
 
-Log in with **Admin** (`admin@billwise.com` / `admin123`).
+Sign in with the configured local Admin account.
 
 ### Test 16: Dynamic Plan Creation, Archive & Restore
 - **Steps:**
@@ -192,8 +191,8 @@ Log in with **Admin** (`admin@billwise.com` / `admin123`).
 ### Test 18: Staff & User Management
 - **Steps:**
   1. Open **Staff & Users** tab.
-  2. Create a user: Email `clerk2@billwise.com`, Password `password123`, Role `Staff` → click **Create User**.
-  3. Click **Disable** on `clerk2@billwise.com`, then try logging in with that account on `/login`.
+  2. Create a fictional staff account using a unique email and a privately generated password.
+  3. Disable the new account and try signing in.
   4. Click **Enable** to restore access.
 - **Expected Result:** Disabled accounts cannot log in (`401`); enabled accounts can log in normally.
 - **Why This Happens:** `get_current_user` and `authenticate` reject inactive (`is_active = False`) users.

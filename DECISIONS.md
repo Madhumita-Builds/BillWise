@@ -18,8 +18,8 @@
 - **Rationale**: Enables safe local/portfolio demonstrations and automated testing without risking unconfirmed settlement in live mode.
 
 ## 5. Safe Public Demo Isolation
-- **Decision**: Gate Quick Demo Access on the frontend via `VITE_ENABLE_DEMO_LOGIN`, block password mutations and shared-demo disabling on the backend (`DEMO_MODE` + `demo_email_set`), and provide `scripts/seed_demo_sanitized.py` with strictly fictional data.
-- **Rationale**: Allows portfolio visitors to explore Customer, Staff, and Admin portals without exposing personal data or allowing account lockout.
+- **Decision**: Production with `DEMO_MODE=true` permits sign-in, refresh and read-only exploration of an isolated fictional database. The API blocks exports and mutations. Login shortcuts only fill email addresses. Normal production rejects reserved identities.
+- **Rationale**: Preserve hands-on workflows locally without granting shared visitors control of the dataset. Broker keys, results, queues and scheduler files are scoped by database, environment and mode.
 
 ## 6. Dynamic Plan Entitlements via Structured Features
 - **Decision**: Resolve cloud compute quotas dynamically from `Plan.features` (`_resolve_plan_limits`) with fallback to `TIER_LIMITS`, and enforce non-destructive downgrade behavior (block new resource creation rather than deleting existing simulated servers).

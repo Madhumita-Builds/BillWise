@@ -2,6 +2,21 @@
 
 For the seven-service stack, follow the [PowerShell quick start](../../README.md#quick-start). For populated screenshots and demonstrations use the [isolated demo](../../README.md#isolated-demo). For tests use the [disposable PostgreSQL project](../../README.md#testing). Running pytest against the active application database can cancel subscriptions.
 
+## Local portal accounts
+
+Use a fresh isolated volume for an interactive walkthrough. Before the first seed, set `DEMO_ADMIN_PASSWORD`, `DEMO_STAFF_PASSWORD` and `DEMO_CUSTOMER_PASSWORD` in the private root `.env`. Generate a different random value for each with a password manager, preferably 24 to 48 ASCII characters. Keep the values out of source control, browser builds and screenshots.
+
+Sign in locally as `admin@billwise.com`, `staff@billwise.com` or `customer@billwise.com` using the corresponding value. These are fictional identifiers. Blank settings generate unknown random passwords. Re-running the seed never changes existing account passwords. Use a fresh Compose project to try new credentials without replacing data. Optional email shortcuts only prefill the identifier.
+
+| Configuration | Behavior |
+| --- | --- |
+| Development, `DEMO_MODE=false` | Interactive local work, fake gateway by default. |
+| Development, `DEMO_MODE=true` | Interactive demo, restricted mail hosts, protected accounts, no provider callbacks. |
+| Production, `DEMO_MODE=true` | Isolated read-only public demo. Only configured portal accounts may sign in. |
+| Production, `DEMO_MODE=false` | No demo seed or shared account access. Provision users separately. |
+
+With Docker use `FRONTEND_URL=http://localhost:5173` for Mailpit links. Register a separate fictional customer to test recovery. Email links carry a one-time value in the URL fragment. The page reads and clears the fragment before submission. Verification expires in 24 hours and recovery in 30 minutes.
+
 ## Run the application processes locally
 
 Use Python 3.12, Node.js 22, PostgreSQL 16 and Redis 7. Start with an empty local database and a dedicated queue. If using Docker for infrastructure only, configure the root `.env` as in the quick start and run the following from the repository root.

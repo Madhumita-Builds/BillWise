@@ -1,8 +1,10 @@
 # API Overview
 
-FastAPI exposes interactive OpenAPI / Swagger documentation at `http://localhost:8000/docs` (and ReDoc at `http://localhost:8000/redoc`).
+Outside production, FastAPI exposes interactive OpenAPI / Swagger documentation at `http://localhost:8000/docs` (and ReDoc at `http://localhost:8000/redoc`).
 
 In Docker, the frontend Nginx container proxies `/api/*` directly to `http://api:8000/api/*`.
+
+Public demonstration mode blocks writes except login and refresh, and blocks CSV downloads. The normal role rules below still apply. Notification responses never return stored payloads. Account recovery and verification links are sent by email.
 
 ## Endpoint Summary
 
@@ -48,7 +50,7 @@ In Docker, the frontend Nginx container proxies `/api/*` directly to `http://api
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `GET` | `/api/subscriptions` | Staff/Admin | List all subscriptions |
-| `POST` | `/api/subscriptions` | Customer | Subscribe to a plan (optional `coupon_code`) |
+| `POST` | `/api/subscriptions` | Customer | Start an eligible trial or subscribe immediately. Coupons require immediate billing. |
 | `POST` | `/api/subscriptions/admin/create` | Staff/Admin | Assign a subscription to a customer |
 | `GET` | `/api/subscriptions/me` | Customer | Active/latest subscription |
 | `GET` | `/api/subscriptions/me/all` | Customer | Subscription history |
@@ -85,3 +87,13 @@ In Docker, the frontend Nginx container proxies `/api/*` directly to `http://api
 | `POST` | `/api/admin/trigger-renewals`, `/api/admin/trigger-dunning`, `/api/admin/trigger-overdue` | Admin | Manual background scanner triggers |
 | `GET` / `POST` / `DELETE` | `/api/cloud/resources`, `/api/cloud/servers`, `/api/cloud/servers/{server_id}` | Customer | Plan-gated cloud infrastructure demo |
 | `POST` | `/api/webhooks/razorpay` | HMAC Verified | Razorpay webhook reconciliation |
+
+### CSV downloads
+
+| GET route | Access | Filters |
+| --- | --- | --- |
+| `/api/invoices/export.csv` | Staff or Admin | `customer_id`, `status`, `q`, `limit` |
+| `/api/ledger/export.csv` | Staff or Admin | `customer_id`, `invoice_id`, `entry_type`, `limit` |
+| `/api/ledger/me/export.csv` | Signed-in customer scope | `limit` |
+
+The analytics trend uses `collected_minor` for monthly net collections. Top-level `mrr_minor` and `arr_minor` represent active contracts. Deploy the matching frontend and API together.

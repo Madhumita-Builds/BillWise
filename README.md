@@ -16,7 +16,7 @@ Manage recurring plans, issue GST invoices and trace each payment or refund back
 
 </div>
 
-> The hosted links point to the earlier deployment. The screenshots and engineering notes below cover `feat/billwise-stabilization`, which has not yet been deployed. All figures are fictional.
+> The hosted links point to the earlier deployment. The screenshots and engineering notes below cover `feat/billwise-stabilization`, which has not yet been deployed. All figures are fictional. [Capture notes](docs/SHOWCASE.md#capture-notes) explain changes since these screenshots.
 
 ![BillWise landing page with a subscription summary and recent invoices](docs/screenshots/landing-page.png)
 
@@ -58,7 +58,7 @@ A customer changes plans halfway through a month. What did they agree to pay? Ho
 
 ## Billing lifecycle
 
-The customer and staff subscription routes activate the plan immediately. A positive plan price triggers an initial invoice. The diagram follows a nonzero balance. Monthly and yearly periods use calendar arithmetic. The state machine supports trials, but these routes do not automatically grant the advertised trial.
+Customers get one trial across all plans, whether they subscribe directly or through Staff. Trial signup rejects coupons. Switching plans keeps the original trial end date. The renewal scan activates an uncancelled trial and issues its first bill at expiry. Paid plans without an eligible trial bill immediately. The diagram follows a nonzero balance.
 
 ```mermaid
 flowchart TD
@@ -131,7 +131,7 @@ In the stabilization checkout, start here from the repository root.
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Edit the local `.env` before startup. The [template](.env.example) selects production and external SMTP settings by default.
+Edit the local `.env` before startup. The [template](.env.example) defaults to local development and Mailpit. Set [private local portal passwords](docs/setup/development-setup.md#local-portal-accounts) before the first seed.
 
 - Set `APP_ENV=development`, `POSTGRES_DB=billwise` and a local `POSTGRES_USER`. Choose a random URL-safe `POSTGRES_PASSWORD` and independent strong `SECRET_KEY` and `JWT_SECRET_KEY` values. Keep this file private.
 - Set `SMTP_HOST=mailpit`, `SMTP_PORT=1025` and `SMTP_USE_TLS=false`. Leave gateway and external mail credentials blank. Keep `FAKE_GATEWAY_MODE=true`.
@@ -142,7 +142,7 @@ docker compose up -d --build
 docker compose logs --tail 30 api
 ```
 
-The API runs `alembic upgrade head` and `python -m scripts.seed` before Uvicorn starts. Open the [web app](http://localhost:5173), [API health check](http://localhost:8000/health), [Swagger UI](http://localhost:8000/docs) or [Mailpit inbox](http://localhost:8025). Use local sign-in shortcuts only with disposable data.
+The development API runs `alembic upgrade head` and `python -m scripts.seed` before Uvicorn starts. Open the [web app](http://localhost:5173), [API health check](http://localhost:8000/health), [Swagger UI](http://localhost:8000/docs) or [Mailpit inbox](http://localhost:8025). Sign in with the private local credentials you configured.
 
 Stop with `docker compose down` to retain PostgreSQL data. [Manual development setup](docs/setup/development-setup.md) covers running the app processes outside Docker.
 
@@ -172,7 +172,7 @@ docker compose @demo up -d worker beat
 | Billing | 15 invoices, 11 payments, 1 refund, 27 ledger entries |
 | Operations | 12 simulated servers, 19 mocked notifications |
 
-The demo uses fake payments and local Mailpit. It blocks live order creation, restricts external SMTP dispatch and protects shared demo accounts from admin edits. It still permits data changes. Cloud servers are database records with simulated quotas. No AWS, Azure or Google Cloud resources are provisioned.
+The interactive local demo uses fake payments and Mailpit. The [shared production demo](docs/setup/deployment-guide.md) only allows sign-in, refresh and read-only exploration without CSV exports. It blocks live order creation, restricts external SMTP dispatch and protects shared demo accounts from admin edits. It still permits data changes. Cloud servers are database records with simulated quotas. No AWS, Azure or Google Cloud resources are provisioned.
 
 Return to standard development in the same shell with the following commands.
 
@@ -183,7 +183,7 @@ docker compose up -d
 
 ## Testing
 
-[Regression tests](backend/tests) cover concurrent payments, duplicate captures, late failures, PDF snapshots, price grandfathering, quota checks, role permissions and one-time email verification and password reset tokens. [GitHub Actions](.github/workflows/ci.yml) defines backend and frontend jobs. The suite defines 63 cases including parameterized transitions. This is a test inventory, independent of CI status.
+[Regression tests](backend/tests) cover concurrent payments, duplicate captures, late failures, PDF snapshots, price grandfathering, quota checks, role permissions and one-time email verification and password reset tokens. [GitHub Actions](.github/workflows/ci.yml) defines backend and frontend jobs. The release check passed 76 backend cases on isolated PostgreSQL, including trial conversion and public demo restrictions. Hosted CI status is unverified.
 
 **Use a disposable database.** The [test fixture](backend/tests/conftest.py) changes subscription state. Stop any running stack to free ports, then run from the root with the local settings above. Each run creates a separate project and volume.
 
@@ -214,9 +214,9 @@ Set-Location ..
 ## Deployment and boundaries
 
 - **Earlier deployment** · [Vercel frontend](https://bill-wise-taupe-alpha.vercel.app/) and [Render API](https://billwise-api-h8p6.onrender.com/docs). The [Render blueprint](render.yaml) includes PostgreSQL and Redis but omits the worker and Beat. Continuous scheduling and queued email delivery are unverified there.
-- **Stabilization branch** · Redeployment is pending. Keep privileged access private pending review of account recovery data in notifications. The [deployment guide](docs/setup/deployment-guide.md) covers environment separation and release checks. Razorpay order creation and signed webhooks have an adapter and contract tests. End-to-end sandbox settlement remains unverified. Refunds record local accounting entries.
-- **Reporting** · [Admin analytics](backend/app/api/admin.py) uses current catalog prices for MRR and renewal projections. Those figures can differ from grandfathered invoices.
-- **Historical balances** · The [reconciliation utility](backend/scripts/reconcile_invoices.py) defaults to inspection of paid invoices whose recorded payment falls short. This narrow check cannot certify the entire ledger. The demo's refunded fixture still shows a fully paid invoice, unlike a runtime refund.
+- **Stabilization branch** · Redeployment is pending. Account links now go directly to the email recipient. Review historical notification data and rotate old credentials before publication. The [deployment guide](docs/setup/deployment-guide.md) covers environment separation and release checks. Razorpay order creation and signed webhooks have an adapter and contract tests. End-to-end sandbox settlement remains unverified. Refunds record local accounting entries.
+- **Reporting** · [Admin analytics](backend/app/api/admin.py) uses active contracts at their agreed prices for recurring revenue. The renewal calendar also includes past-due contracts. Net collections subtract successful refunds.
+- **Historical balances** · The [reconciliation utility](backend/scripts/reconcile_invoices.py) defaults to inspection of paid invoices whose recorded payment falls short. This narrow check cannot certify the entire ledger. New demo seeds reopen the fully refunded invoice. Existing databases retain their previous records.
 
 ## Origins and further reading
 
