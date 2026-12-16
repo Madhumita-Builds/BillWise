@@ -16,11 +16,14 @@ class SubscriptionRepository:
         await self.session.flush()
         return subscription
 
-    async def get(self, subscription_id: uuid.UUID) -> Subscription | None:
+    async def get(self, subscription_id: uuid.UUID, *, lock: bool = False) -> Subscription | None:
         # selectinload: async can't lazy-load `plan` later, so load it up front.
-        result = await self.session.execute(
+        stmt = (
             select(Subscription)
             .options(selectinload(Subscription.plan))
             .where(Subscription.id == subscription_id)
         )
+        if lock:
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
+        result = await self.session.execute(stmt)
         return result.scalar_one_or_none()

@@ -97,13 +97,15 @@ export default function StaffDashboard() {
   const handleCreateSubscription = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/subscriptions/admin/create', {
+      const { data } = await api.post('/subscriptions/admin/create', {
         customer_id: newSub.customer_id,
         plan_code: newSub.plan_code,
         coupon_code: newSub.coupon_code || null,
       });
       setNewSub({ customer_id: '', plan_code: 'starter', coupon_code: '' });
-      notify('success', 'Subscription created and initial invoice generated.');
+      notify('success', data.subscription.status === 'trialing'
+        ? 'Trial started. Billing begins when the trial ends.'
+        : data.invoice ? 'Subscription created and initial invoice generated.' : 'Subscription created.');
       loadAll(customerSearch, invoiceSearch);
     } catch (err) {
       notify('error', err.response?.data?.detail || 'Failed to create subscription.');

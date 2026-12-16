@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 async def process_due_renewals(reference_time: datetime | None = None) -> int:
     """
-    Scans for all active subscriptions whose current_period_end <= reference_time
+    Scans for active subscriptions and trials whose current_period_end <= reference_time
     and executes their renewal with per-subscription rollback isolation.
     Returns the count of renewed subscriptions.
     """
@@ -25,7 +25,7 @@ async def process_due_renewals(reference_time: datetime | None = None) -> int:
         stmt = (
             select(Subscription.id)
             .where(
-                Subscription.status == SubscriptionStatus.ACTIVE,
+                Subscription.status.in_([SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING]),
                 Subscription.current_period_end <= now,
             )
         )
@@ -36,7 +36,9 @@ async def process_due_renewals(reference_time: datetime | None = None) -> int:
         for sub_id in due_subscription_ids:
             try:
                 sub, invoice = await service.renew_subscription(sub_id, effective_at=now)
-                if invoice:
+                if invoice is None:
+                    await session.rollback()  # release a stale scan row lock
+                else:
                     renewed_count += 1
                     logger.info("Renewed subscription %s: generated invoice %s", sub.id, invoice.number)
             except (SQLAlchemyError, Exception) as exc:

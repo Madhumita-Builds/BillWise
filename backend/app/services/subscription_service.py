@@ -19,7 +19,7 @@ from app.models.system import AuditLog, BillingEvent
 from app.repositories.invoice_repository import InvoiceRepository
 from app.repositories.plan_repository import PlanRepository
 from app.repositories.subscription_repository import SubscriptionRepository
-from app.services.catalog_service import CatalogService, compute_tax_minor
+from app.services.catalog_service import CatalogError, CatalogService, compute_tax_minor
 from app.services.ledger_service import LedgerService
 from app.services.notification_service import NotificationService
 from app.services.pdf_service import build_invoice_billing_snapshot
@@ -69,30 +69,8 @@ class SubscriptionService:
         )
 
     async def create_subscription(self, customer_id: uuid.UUID, plan_code: str) -> Subscription:
-        plan = await self.plans.get_by_code(plan_code)
-        if plan is None or not plan.is_active or plan.is_archived:
-            raise PlanNotFoundError(plan_code)
-
-        now = datetime.now(timezone.utc)
-        has_trial = plan.trial_days > 0
-        period_end = (
-            now + timedelta(days=plan.trial_days)
-            if has_trial
-            else next_period_end(now, plan.billing_interval)
-        )
-
-        subscription = Subscription(
-            customer_id=customer_id,
-            plan_id=plan.id,
-            agreed_price_minor=plan.price_minor,
-            status=SubscriptionStatus.TRIALING if has_trial else SubscriptionStatus.ACTIVE,
-            trial_ends_at=now + timedelta(days=plan.trial_days) if has_trial else None,
-            current_period_start=now,
-            current_period_end=period_end,
-        )
-        await self.subscriptions.add(subscription)
-        await self.session.commit()
-        return await self.subscriptions.get(subscription.id)
+        subscription, _ = await self.subscribe_customer(customer_id, plan_code)
+        return subscription
 
     async def get_subscription(self, subscription_id: uuid.UUID) -> Subscription | None:
         return await self.subscriptions.get(subscription_id)
@@ -103,7 +81,7 @@ class SubscriptionService:
         target: SubscriptionStatus,
         actor_user_id: uuid.UUID | None = None,
     ) -> Subscription:
-        subscription = await self.subscriptions.get(subscription_id)
+        subscription = await self.subscriptions.get(subscription_id, lock=True)
         if subscription is None:
             raise LookupError(f"Subscription {subscription_id} not found")
         previous = subscription.status
@@ -163,7 +141,7 @@ class SubscriptionService:
             )
             await self.session.commit()
             return sub
-        subscription = await self.subscriptions.get(subscription_id)
+        subscription = await self.subscriptions.get(subscription_id, lock=True)
         if subscription is None:
             raise LookupError(f"Subscription {subscription_id} not found")
         if subscription.status in (SubscriptionStatus.CANCELLED, SubscriptionStatus.EXPIRED):
@@ -194,7 +172,7 @@ class SubscriptionService:
         Switch subscription to a new plan mid-cycle.
         Calculates proration, generates an itemized invoice, records ledger & audit, and updates the plan.
         """
-        subscription = await self.subscriptions.get(subscription_id)
+        subscription = await self.subscriptions.get(subscription_id, lock=True)
         if subscription is None:
             raise LookupError(f"Subscription {subscription_id} not found")
 
@@ -322,14 +300,18 @@ class SubscriptionService:
         - Checks BillingCycle to prevent duplicate renewal invoices for the same period.
         - Rolls period forward using calendar-safe relativedelta and writes ledger + billing event.
         """
-        subscription = await self.subscriptions.get(subscription_id)
+        subscription = await self.subscriptions.get(subscription_id, lock=True)
         if subscription is None:
             raise LookupError(f"Subscription {subscription_id} not found")
 
-        if subscription.status != SubscriptionStatus.ACTIVE:
-            return subscription, None
-
         now = effective_at or datetime.now(timezone.utc)
+        if subscription.status not in (SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING):
+            return subscription, None
+        if (subscription.status == SubscriptionStatus.TRIALING
+                and subscription.trial_ends_at and subscription.trial_ends_at > now):
+            return subscription, None
+        if subscription.current_period_end > now:
+            return subscription, None
 
         if subscription.cancel_at_period_end:
             subscription.status = SubscriptionStatus.CANCELLED
@@ -356,6 +338,10 @@ class SubscriptionService:
         existing_cycle = (await self.session.execute(existing_cycle_stmt)).scalar_one_or_none()
         if existing_cycle is not None:
             return subscription, None
+
+        if subscription.status == SubscriptionStatus.TRIALING:
+            assert_transition(subscription.status, SubscriptionStatus.ACTIVE)
+            subscription.status = SubscriptionStatus.ACTIVE
 
         max_cycle_stmt = select(func.coalesce(func.max(BillingCycle.cycle_number), 0)).where(
             BillingCycle.subscription_id == subscription.id
@@ -458,23 +444,42 @@ class SubscriptionService:
         plan_code: str,
         coupon_code: str | None = None,
     ) -> tuple[Subscription, Invoice | None]:
-        """Create an active subscription for a customer and generate an initial invoice for paid plans."""
+        """Serialize signup and trial eligibility across both customer and staff requests."""
         plan = await self.plans.get_by_code(plan_code)
         if plan is None or not plan.is_active or plan.is_archived:
             raise PlanNotFoundError(plan_code)
 
         now = datetime.now(timezone.utc)
-        period_end = next_period_end(now, plan.billing_interval)
+        owner = await self.session.scalar(
+            select(Customer.id).where(Customer.id == customer_id).with_for_update()
+        )
+        if owner is None:
+            raise CatalogError("Customer not found.")
+        history = select(Subscription.id).where(Subscription.customer_id == customer_id)
+        if await self.session.scalar(history.where(Subscription.status.notin_(
+            [SubscriptionStatus.CANCELLED, SubscriptionStatus.EXPIRED]
+        ))):
+            raise CatalogError("An existing subscription must be changed or cancelled first.")
+
+        prior_trial = await self.session.scalar(history.where(Subscription.trial_ends_at.is_not(None)))
+        trial = plan.trial_days > 0 and prior_trial is None
+        if trial and coupon_code:
+            raise CatalogError("Coupons cannot be combined with a free trial. Remove the coupon to start your trial.")
+        period_end = now + timedelta(days=plan.trial_days) if trial else next_period_end(now, plan.billing_interval)
 
         subscription = Subscription(
             customer_id=customer_id,
             plan_id=plan.id,
             agreed_price_minor=plan.price_minor,
-            status=SubscriptionStatus.ACTIVE,
+            status=SubscriptionStatus.TRIALING if trial else SubscriptionStatus.ACTIVE,
+            trial_ends_at=period_end if trial else None,
             current_period_start=now,
             current_period_end=period_end,
         )
         await self.subscriptions.add(subscription)
+        if trial:
+            await self.session.commit()
+            return await self.subscriptions.get(subscription.id), None
 
         cycle = BillingCycle(
             subscription_id=subscription.id,

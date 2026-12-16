@@ -90,20 +90,6 @@ async def create_subscription(
     if not customer:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer profile not found")
 
-    existing_stmt = (
-        select(Subscription)
-        .where(
-            Subscription.customer_id == customer.id,
-            Subscription.status.notin_([SubscriptionStatus.CANCELLED, SubscriptionStatus.EXPIRED]),
-        )
-        .order_by(Subscription.created_at.desc())
-    )
-    if (await session.execute(existing_stmt)).scalars().first():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You already have an active subscription. Use change-plan instead.",
-        )
-
     service = SubscriptionService(session)
     try:
         sub, invoice = await service.subscribe_customer(

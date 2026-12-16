@@ -72,7 +72,9 @@ export default function ChangePlanModal({ subscription, isOpen, onClose, onPlanC
       const inv = res.data.invoice;
       const invText = inv
         ? `Generated invoice ${inv.number} for ₹${(inv.total_minor / 100).toFixed(2)}`
-        : 'Plan activated successfully.';
+        : res.data.subscription.status === 'trialing'
+          ? 'Trial in progress. Billing starts when the trial ends.'
+          : 'Plan activated successfully.';
       setSuccessMsg(
         isNewSubscription
           ? `Subscribed to ${selectedPlan.toUpperCase()}! ${invText}`
@@ -121,7 +123,9 @@ export default function ChangePlanModal({ subscription, isOpen, onClose, onPlanC
           <p className="text-xs text-[#526157] mt-1">
             {isNewSubscription
               ? 'Select an active plan from the live catalog.'
-              : 'Mid-cycle changes calculate fair second-level prorated credit or charge with GST.'}
+              : subscription.status === 'trialing'
+                ? 'Changing plans keeps your original trial end date.'
+                : 'Mid-cycle changes calculate prorated credit or charge with GST.'}
           </p>
         </div>
 

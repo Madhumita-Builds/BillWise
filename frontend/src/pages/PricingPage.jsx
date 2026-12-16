@@ -160,7 +160,7 @@ export default function PricingPage() {
 
                     {plan.trial_days > 0 && (
                       <p className="mt-3 text-xs font-semibold text-[#236443]">
-                        Includes {plan.trial_days}-day free trial
+                        {plan.trial_days}-day trial if eligible (one per customer)
                       </p>
                     )}
 
