@@ -8,15 +8,30 @@
 
 Manage recurring plans, issue GST invoices and trace each payment or refund back to the customer's balance.
 
-![React 19](https://img.shields.io/badge/React_19-123B2A)
-![FastAPI](https://img.shields.io/badge/FastAPI-12644B)
-![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL_16-123B2A)
+![React 19](https://img.shields.io/badge/React_19-172331?style=flat&logo=react&logoColor=61DAFB)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-172331?style=flat&logo=tailwindcss&logoColor=38BDF8)
+![Python 3.12](https://img.shields.io/badge/Python_3.12-172331?style=flat&logo=python&logoColor=FFD343)
+![FastAPI](https://img.shields.io/badge/FastAPI-172331?style=flat&logo=fastapi&logoColor=36D6BB)
+![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL_16-172331?style=flat&logo=postgresql&logoColor=86BDEB)
+![Redis 7](https://img.shields.io/badge/Redis_7-172331?style=flat&logo=redis&logoColor=FF655B)
+![Celery](https://img.shields.io/badge/Celery-172331?style=flat&logo=celery&logoColor=B6E96E)
+![Docker Compose](https://img.shields.io/badge/Docker_Compose-172331?style=flat&logo=docker&logoColor=57B6FF)
 
-[Live demo](https://bill-wise-taupe-alpha.vercel.app/) · [Hosted API docs](https://billwise-api-h8p6.onrender.com/docs) · [Visual walkthrough](docs/SHOWCASE.md) · [Quick start](#quick-start) · [Architecture](#architecture)
+[Live demo](https://bill-wise-taupe-alpha.vercel.app/) · [Demo access](#demo-access) · [API overview](docs/api/api-overview.md) · [Visual walkthrough](docs/SHOWCASE.md) · [Quick start](#quick-start) · [Architecture](#architecture)
 
 </div>
 
-> The hosted links point to the earlier deployment. The screenshots and engineering notes below cover `feat/billwise-stabilization`, which has not yet been deployed. All figures are fictional. [Capture notes](docs/SHOWCASE.md#capture-notes) explain changes since these screenshots.
+## Demo access
+
+| How to explore | What you can do |
+| --- | --- |
+| **[Open a shared portal](https://bill-wise-taupe-alpha.vercel.app/login)** | Browse fictional records as Customer, Staff or Admin. All three portals are read-only. Changes, simulated payments, password updates and CSV exports are disabled. |
+| **[Create a free customer account](https://bill-wise-taupe-alpha.vercel.app/register)** | Subscribe, switch plans, cancel, simulate payments on your own invoices, download PDFs and manage simulated servers within your quota. Staff and Admin access stays separate. |
+| **[Run locally](#quick-start)** | Use each role’s full permissions to present the complete workflow, including staff collections, refunds and admin changes. Use the [isolated demo](#isolated-demo) for a separate set of sample records. |
+
+**Try a simulated payment.** With a new customer account, choose a paid plan and skip the free trial if offered. Open the invoice, select **Simulate Pay**, choose a successful payment and compare the updated balance with the invoice PDF.
+
+The hosted demo uses simulated payments and cloud resources. No money moves, no cloud infrastructure is provisioned and no external email is sent. Use fictional details. [Capture notes](docs/SHOWCASE.md#capture-notes) explain how the screenshots differ from the current interface.
 
 ![BillWise landing page with a subscription summary and recent invoices](docs/screenshots/landing-page.png)
 
@@ -85,6 +100,8 @@ flowchart TD
 
 ## Architecture
 
+The diagram shows the local Docker Compose stack. The [hosted demo](#deployment-and-boundaries) serves the frontend on Vercel and disables scheduled jobs.
+
 ```mermaid
 flowchart TD
     Browser["Browser"] --> UI["React SPA served by Nginx"]
@@ -105,11 +122,11 @@ The API and worker share one Python codebase and database. Beat schedules scans 
 
 | Responsibility | Implementation |
 | --- | --- |
-| Web portals | React 19, Vite, React Router, Tailwind CSS, Axios and Chart.js |
-| API and access | Python 3.12 in Docker, FastAPI, Pydantic, bcrypt and PyJWT access and refresh tokens |
+| Web portals | JavaScript, React 19, Vite, React Router, Tailwind CSS, Lucide, Axios and Chart.js via react-chartjs-2 |
+| API and access | Python 3.12 in Docker, FastAPI, Uvicorn, Pydantic Settings, email-validator, bcrypt and PyJWT |
 | Persistence | PostgreSQL 16, async SQLAlchemy, asyncpg and Alembic |
-| Jobs and documents | Celery, Redis 7, ReportLab and Mailpit for local SMTP capture |
-| Delivery and checks | Docker Compose, Nginx, Pytest, HTTPX, Oxlint and GitHub Actions |
+| Jobs and documents | Celery, Redis 7, python-dateutil, ReportLab and Mailpit for local SMTP capture |
+| Delivery and checks | Docker Compose, Nginx, Node.js, npm, Pytest, HTTPX, Oxlint and GitHub Actions |
 
 [Role checks](backend/app/api/deps.py) protect staff and admin operations. Customers can verify their email and reset a password with one-time tokens. The API checks invoice ownership before allowing customer downloads.
 
@@ -117,25 +134,17 @@ A customer owns subscriptions and invoices. A subscription links to a plan and i
 
 ## Quick start
 
-> **[Quick Start & Product Walkthrough](docs/QUICKSTART_AND_PRODUCT_WALKTHROUGH.md)** — Step-by-step instructions for launching BillWise locally and exploring its end-to-end subscription, billing, resource management and role-based operational workflows.
-
-Use Git and Docker Desktop with Compose v2 on a trusted local machine. These PowerShell instructions assume a fresh checkout and unused ports. For the published default branch, use `git clone https://github.com/Madhumita-DevCraft/BillWise.git`. The command below requires the stabilization branch to be published. If it exists only locally, skip cloning and use the existing stabilization checkout.
+Use Git and Docker Desktop with Compose v2. These PowerShell commands assume a fresh checkout and unused ports. For a guided tour, see the [product walkthrough](docs/QUICKSTART_AND_PRODUCT_WALKTHROUGH.md).
 
 ```powershell
-git clone --branch feat/billwise-stabilization https://github.com/Madhumita-DevCraft/BillWise.git
+git clone https://github.com/Madhumita-DevCraft/BillWise.git
 Set-Location BillWise
-git branch --show-current
-```
-
-In the stabilization checkout, start here from the repository root.
-
-```powershell
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
 Edit the local `.env` before startup. The [template](.env.example) defaults to local development and Mailpit. Set [private local portal passwords](docs/setup/development-setup.md#local-portal-accounts) before the first seed.
 
-- Set `APP_ENV=development`, `POSTGRES_DB=billwise` and a local `POSTGRES_USER`. Choose a random URL-safe `POSTGRES_PASSWORD` and independent strong `SECRET_KEY` and `JWT_SECRET_KEY` values. Keep this file private.
+- Set `APP_ENV=development`, `DEMO_MODE=false`, `POSTGRES_DB=billwise` and a local `POSTGRES_USER`. Choose a random URL-safe `POSTGRES_PASSWORD` and independent strong `SECRET_KEY` and `JWT_SECRET_KEY` values. Keep this file private.
 - Set `SMTP_HOST=mailpit`, `SMTP_PORT=1025` and `SMTP_USE_TLS=false`. Leave gateway and external mail credentials blank. Keep `FAKE_GATEWAY_MODE=true`.
 - [Compose](docker-compose.yml) builds the database URL from the PostgreSQL settings and supplies Redis internally. It forwards `SECRET_KEY` as the JWT signing fallback. Only explicitly mapped settings reach containers.
 
@@ -144,7 +153,7 @@ docker compose up -d --build
 docker compose logs --tail 30 api
 ```
 
-The development API runs `alembic upgrade head` and `python -m scripts.seed` before Uvicorn starts. Open the [web app](http://localhost:5173), [API health check](http://localhost:8000/health), [Swagger UI](http://localhost:8000/docs) or [Mailpit inbox](http://localhost:8025). Sign in with the private local credentials you configured.
+The development API runs `alembic upgrade head` and `python -m scripts.seed` before Uvicorn starts. Open the [web app](http://localhost:5173), [API health check](http://localhost:8000/health), [Swagger UI](http://localhost:8000/docs) or [Mailpit inbox](http://localhost:8025). Choose a role with local quick login or sign in with your configured credentials.
 
 Stop with `docker compose down` to retain PostgreSQL data. [Manual development setup](docs/setup/development-setup.md) covers running the app processes outside Docker.
 
@@ -174,7 +183,7 @@ docker compose @demo up -d worker beat
 | Billing | 15 invoices, 11 payments, 1 refund, 27 ledger entries |
 | Operations | 12 simulated servers, 19 mocked notifications |
 
-The interactive local demo uses fake payments and Mailpit. The [shared production demo](docs/setup/deployment-guide.md) only allows sign-in, refresh and read-only exploration without CSV exports. It blocks live order creation, restricts external SMTP dispatch and protects shared demo accounts from admin edits. It still permits data changes. Cloud servers are database records with simulated quotas. No AWS, Azure or Google Cloud resources are provisioned.
+The isolated stack uses simulated payments and captures outgoing mail in Mailpit. It runs in development mode with its own database. The [hosted access rules](#demo-access) apply only in public demo mode.
 
 Return to standard development in the same shell with the following commands.
 
@@ -185,7 +194,7 @@ docker compose up -d
 
 ## Testing
 
-[Regression tests](backend/tests) cover concurrent payments, duplicate captures, late failures, PDF snapshots, price grandfathering, quota checks, role permissions and one-time email verification and password reset tokens. [GitHub Actions](.github/workflows/ci.yml) defines backend and frontend jobs. The release check passed 76 backend cases on isolated PostgreSQL, including trial conversion and public demo restrictions. Hosted CI status is unverified.
+[Regression tests](backend/tests) cover concurrent payments, duplicate captures, late failures, PDF snapshots, price grandfathering, quota checks, role permissions and one-time email verification and password reset tokens. [GitHub Actions](.github/workflows/ci.yml) defines backend and frontend jobs. The [demo access tests](backend/tests/test_public_demo_access.py) cover shared portal restrictions, customer checkout, PDF downloads and separation of customer records.
 
 **Use a disposable database.** The [test fixture](backend/tests/conftest.py) changes subscription state. Stop any running stack to free ports, then run from the root with the local settings above. Each run creates a separate project and volume.
 
@@ -215,14 +224,14 @@ Set-Location ..
 
 ## Deployment and boundaries
 
-- **Earlier deployment** · [Vercel frontend](https://bill-wise-taupe-alpha.vercel.app/) and [Render API](https://billwise-api-h8p6.onrender.com/docs). The [Render blueprint](render.yaml) includes PostgreSQL and Redis but omits the worker and Beat. Continuous scheduling and queued email delivery are unverified there.
-- **Stabilization branch** · Redeployment is pending. Account links now go directly to the email recipient. Review historical notification data and rotate old credentials before publication. The [deployment guide](docs/setup/deployment-guide.md) covers environment separation and release checks. Razorpay order creation and signed webhooks have an adapter and contract tests. End-to-end sandbox settlement remains unverified. Refunds record local accounting entries.
+- **Hosted demo** · [Vercel](https://bill-wise-taupe-alpha.vercel.app/) serves the frontend and Render hosts the API. Check the [active demo settings](https://billwise-api-h8p6.onrender.com/api/auth/demo-status). The [Render blueprint](render.yaml) omits the Celery worker and Beat. Use the local stack to demonstrate scheduled renewals, retries and email delivery to Mailpit.
+- **Payments** · The Razorpay adapter supports order creation and signed webhooks. End-to-end sandbox settlement remains unverified. Refunds record local accounting entries. See the [deployment guide](docs/setup/deployment-guide.md) for environment separation and release checks.
 - **Reporting** · [Admin analytics](backend/app/api/admin.py) uses active contracts at their agreed prices for recurring revenue. The renewal calendar also includes past-due contracts. Net collections subtract successful refunds.
 - **Historical balances** · The [reconciliation utility](backend/scripts/reconcile_invoices.py) defaults to inspection of paid invoices whose recorded payment falls short. This narrow check cannot certify the entire ledger. New demo seeds reopen the fully refunded invoice. Existing databases retain their previous records.
 
 ## Origins and further reading
 
-BillWise began as a collaborative **Infosys Springboard Internship 7.0** project. Credit for the original application belongs to the internship team. After the internship, **Madhumita Saha** refined the Heritage Forest portals and contributed billing safeguards, authentication improvements, regression tests and demo isolation on this branch. These personal enhancements carry no implied Infosys endorsement.
+BillWise began as a collaborative **Infosys Springboard Internship 7.0** project. Credit for the original application belongs to the internship team. After the internship, **Madhumita Saha** refined the Heritage Forest portals and contributed billing safeguards, authentication improvements, regression tests and demo isolation. These personal enhancements carry no implied Infosys endorsement.
 
 [Repository](https://github.com/Madhumita-DevCraft/BillWise) · [Engineering decisions](DECISIONS.md) · [Manual walkthrough](docs/FINAL_MANUAL_TESTING_GUIDE.md) · [API overview](docs/api/api-overview.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Reference attribution](docs/REFERENCE_ATTRIBUTION.md)
 
